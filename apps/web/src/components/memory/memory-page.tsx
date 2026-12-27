@@ -64,11 +64,16 @@ export function MemoryPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read on-device memory once
     refresh();
     setModel(getModelChoice());
-    void detectOllama().then((s) => {
-      setOllama(s);
-      if (s.ok && !getModelChoice()) setModel(s.models[0]!);
-    });
   }, []);
+
+  const [checking, setChecking] = useState(false);
+  const checkOllama = async () => {
+    setChecking(true);
+    const s = await detectOllama();
+    setOllama(s);
+    if (s.ok && !getModelChoice()) setModel(s.models[0]!);
+    setChecking(false);
+  };
 
   const updatePrefs = (p: Partial<LearningPrefs>) => {
     const next = { ...prefs, ...p };
@@ -183,7 +188,10 @@ export function MemoryPage() {
       <section aria-labelledby="ai" className="rounded-[var(--radius-card)] border border-line bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="ai" className="flex items-center gap-2 font-display font-semibold text-fg"><Bot aria-hidden className="size-5 text-accent" /> Local AI assistant (optional)</h2>
-          <Badge tone={ollama?.ok ? "success" : "neutral"}>{ollama === null ? "Checking…" : ollama.ok ? `Ollama connected · ${ollama.models.length} model${ollama.models.length === 1 ? "" : "s"}` : "Not connected"}</Badge>
+          <div className="flex items-center gap-2">
+            <Badge tone={ollama?.ok ? "success" : "neutral"}>{ollama === null ? "Not checked" : ollama.ok ? `Ollama connected · ${ollama.models.length} model${ollama.models.length === 1 ? "" : "s"}` : "Not connected"}</Badge>
+            <Button size="sm" variant="secondary" onClick={() => void checkOllama()} loading={checking}>{ollama ? "Check again" : "Check for local AI"}</Button>
+          </div>
         </div>
         {ollama && !ollama.ok && (
           <div className="mt-3 rounded-lg bg-surface-2 p-4 text-sm text-muted">
