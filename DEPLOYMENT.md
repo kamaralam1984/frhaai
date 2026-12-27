@@ -1,5 +1,28 @@
 # Deployment
 
+## Current live hosting (Mac server + Cloudflare Tunnel)
+Live at **https://frhaai.kvlbusinesssolutions.com** since 2026-12-27, hosted on the office Mac like the other KVL projects:
+
+| Piece | Where |
+|---|---|
+| Release checkout | `~/frhaai-live/release` (git clone of this repo) |
+| Secrets | `~/frhaai-live/secrets/web.env` (chmod 600, not in git) |
+| PostgreSQL 16 | `127.0.0.1:5452`, data `~/frhaai-live/pgdata` |
+| Web (Next.js) | `127.0.0.1:3471` |
+| Tunnel | `kvl-frhaai`, config `~/.cloudflared/kvl-frhaai-mac.yml` |
+| Services | launchd `com.kvl.frhaai.{postgres,web,tunnel}` (start at login, auto-restart) |
+| Logs | `~/frhaai-live/logs/*.log` |
+
+Update the live site:
+```bash
+cd ~/frhaai-live/release && git pull && pnpm install --frozen-lockfile
+cd apps/web && set -a && . ~/frhaai-live/secrets/web.env && set +a
+pnpm exec prisma migrate deploy && pnpm build
+launchctl kickstart -k gui/$(id -u)/com.kvl.frhaai.web
+```
+Sign-ups are closed (`DISABLE_SIGNUP=1`) until SMTP is added to `web.env`; Guest Mode works fully.
+
+
 ## Option A — VPS with Docker (recommended)
 Requirements: a Linux VPS with Docker + Docker Compose, a domain pointing to the VPS (A/AAAA record), ports 80/443 open.
 
