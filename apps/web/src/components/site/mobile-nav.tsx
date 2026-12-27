@@ -19,7 +19,7 @@ export function MobileNav() {
       <Dialog.Trigger asChild>
         <button
           type="button"
-          className="inline-flex size-10 items-center justify-center rounded-[var(--radius-control)] text-fg hover:bg-surface-2 lg:hidden"
+          className="inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-fg hover:bg-surface-2 lg:hidden"
           aria-label="Open menu"
         >
           <Menu className="size-5" />

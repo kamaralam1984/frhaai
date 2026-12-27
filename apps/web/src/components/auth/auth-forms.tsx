@@ -52,7 +52,7 @@ export function LoginForm() {
       description="Sign in to sync your settings across devices."
       footer={
         <div className="grid gap-2">
-          <Link href="/forgot-password" className="text-accent underline-offset-4 hover:underline">Forgot password?</Link>
+          <Link href="/forgot-password" className="inline-flex min-h-11 items-center justify-center text-accent underline-offset-4 hover:underline">Forgot password?</Link>
           <p>New here? <Link href="/register" className="font-medium text-accent underline-offset-4 hover:underline">Create an account</Link></p>
         </div>
       }

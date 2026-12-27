@@ -11,7 +11,7 @@ export function AppMobileNav() {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild>
-        <button type="button" aria-label="Open navigation" className="inline-flex size-10 items-center justify-center rounded-[var(--radius-control)] hover:bg-surface-2 lg:hidden">
+        <button type="button" aria-label="Open navigation" className="inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] hover:bg-surface-2 lg:hidden">
           <Menu className="size-5" />
         </button>
       </Dialog.Trigger>

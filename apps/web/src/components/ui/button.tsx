@@ -16,10 +16,10 @@ export const buttonVariants = cva(
         link: "h-auto px-0 text-accent underline-offset-4 hover:underline",
       },
       size: {
-        sm: "h-9 px-3 text-sm",
+        sm: "h-9 px-3 text-sm pointer-coarse:h-11 pointer-coarse:px-4",
         md: "h-11 px-4.5 text-[0.9375rem]",
         lg: "h-12 px-6 text-base",
-        icon: "size-10",
+        icon: "size-10 pointer-coarse:size-11",
       },
     },
     compoundVariants: [{ variant: "link", className: "h-auto px-0" }],

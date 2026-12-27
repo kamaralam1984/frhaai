@@ -26,9 +26,9 @@ export function LogoMark({ className, alive = false }: { className?: string; ali
 
 export function Logo({ className, alive = true }: { className?: string; alive?: boolean }) {
   return (
-    <Link href="/" className={cn("group inline-flex items-center gap-2.5 rounded-md", className)} aria-label="Frha AI home">
+    <Link href="/" className={cn("group inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md sm:gap-2.5", className)} aria-label="Frha AI home">
       <LogoMark alive={alive} />
-      <span className="font-display text-[1.0625rem] font-semibold tracking-tight text-fg">
+      <span className="whitespace-nowrap font-display text-[1.0625rem] font-semibold tracking-tight text-fg">
         Frha <span className="text-accent">AI</span>
       </span>
     </Link>

@@ -96,7 +96,7 @@ export function EyeKeyboard() {
 
   useEffect(() => () => dictRef.current?.stop(), []);
 
-  const keyCls = "flex min-h-16 min-w-0 flex-1 items-center justify-center rounded-xl border border-line bg-surface text-xl font-semibold text-fg shadow-soft transition-colors hover:bg-accent-soft active:bg-accent-soft sm:min-h-[4.5rem] sm:text-2xl";
+  const keyCls = "flex min-h-14 min-w-0 flex-1 items-center justify-center rounded-lg border px-0 sm:min-h-16 sm:rounded-xl border-line bg-surface text-xl font-semibold text-fg shadow-soft transition-colors hover:bg-accent-soft active:bg-accent-soft sm:min-h-[4.5rem] sm:text-2xl";
 
   return (
     <div className="grid gap-4">
@@ -134,14 +134,14 @@ export function EyeKeyboard() {
         {dictating && <p className="mt-2 text-xs text-muted">Voice typing uses your browser&apos;s speech service (cloud).</p>}
       </div>
 
-      <div ref={rootRef} className="grid gap-2 rounded-[var(--radius-card)] border border-line bg-surface-2 p-3" data-scan-root>
+      <div ref={rootRef} className="grid gap-1.5 rounded-[var(--radius-card)] border border-line bg-surface-2 p-1.5 sm:gap-2 sm:p-3" data-scan-root>
         <div data-scan-row className="flex gap-2" aria-label="Suggestions">
           {suggestions.map((w) => (
             <button key={w} type="button" onClick={() => applySuggestion(w)} className={cn(keyCls, "bg-accent-soft text-lg text-accent sm:text-xl")}>{w}</button>
           ))}
         </div>
         {LAYOUTS[layout].map((row, i) => (
-          <div key={i} data-scan-row className="flex gap-2">
+          <div key={i} data-scan-row className="flex gap-1 sm:gap-2">
             {row.map((k) => (
               <button key={k} type="button" onClick={() => type(k)} className={keyCls} lang={layout === "hi" ? "hi" : undefined}>
                 {shift && layout === "en" ? k.toUpperCase() : k}

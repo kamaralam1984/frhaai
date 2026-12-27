@@ -73,7 +73,7 @@ export function GestureSettings() {
         )}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         {(Object.keys(sourceInfo) as (keyof typeof sourceInfo)[]).map((src) => {
           const conf = s[src];
           return (
@@ -87,9 +87,9 @@ export function GestureSettings() {
               </div>
               <ul className="mt-4 grid gap-2.5">
                 {Object.entries(conf.mapping).map(([g, a]) => (
-                  <li key={g} className="grid grid-cols-[1fr_1.2fr] items-center gap-2 text-sm">
+                  <li key={g} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] items-center gap-2 text-sm">
                     <label htmlFor={`${src}-${g}`} className={conf.enabled ? "text-fg" : "text-muted"}>{gestureNames[g] ?? g}</label>
-                    <select id={`${src}-${g}`} disabled={!conf.enabled} className="h-9 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2 text-fg disabled:opacity-50" value={a as string} onChange={(e) => setMapping(src, g, e.target.value)}>
+                    <select id={`${src}-${g}`} disabled={!conf.enabled} className="h-9 w-full min-w-0 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2 text-fg disabled:opacity-50" value={a as string} onChange={(e) => setMapping(src, g, e.target.value)}>
                       {allowed[src].map((x) => <option key={x} value={x}>{ACTION_LABELS[x]}</option>)}
                     </select>
                   </li>

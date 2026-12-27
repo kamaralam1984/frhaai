@@ -128,10 +128,10 @@ export function HandTest() {
         </label>
         <ul className="mt-5 grid gap-3">
           {(Object.keys(h.mapping) as (keyof HandMapping)[]).map((g) => (
-            <li key={g} className="grid grid-cols-[auto_1fr_1.3fr] items-center gap-3 text-sm">
+            <li key={g} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.3fr)] items-center gap-3 text-sm">
               <input type="checkbox" aria-label={`Enable ${labels[g]}`} className="size-4 accent-[var(--accent)]" checked={h.config.enabled[g]} onChange={(e) => set((p) => ({ ...p, config: { ...p.config, enabled: { ...p.config.enabled, [g]: e.target.checked } } }))} />
               <span className={cn("font-medium", h.config.enabled[g] ? "text-fg" : "text-muted")}>{labels[g]}</span>
-              <select aria-label={`Action for ${labels[g]}`} disabled={!h.config.enabled[g]} className="h-9 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2 text-fg disabled:opacity-50" value={h.mapping[g]} onChange={(e) => set((p) => ({ ...p, mapping: { ...p.mapping, [g]: e.target.value as (typeof actions)[number] } }))}>
+              <select aria-label={`Action for ${labels[g]}`} disabled={!h.config.enabled[g]} className="h-9 w-full min-w-0 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2 text-fg disabled:opacity-50" value={h.mapping[g]} onChange={(e) => set((p) => ({ ...p, mapping: { ...p.mapping, [g]: e.target.value as (typeof actions)[number] } }))}>
                 {actions.map((a) => <option key={a} value={a}>{ACTION_LABELS[a]}</option>)}
               </select>
             </li>

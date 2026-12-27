@@ -2,6 +2,17 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [1.0.1-beta] — 2026-12-27 — Responsive polish
+### Fixed
+- Pages wider than the screen on phones (Blink, Head & face, Hands, Voice, Gesture settings, My AI memory) and on 1024 px tablets (Gesture settings): grid children may now shrink, long commands wrap, dropdowns fit their column.
+- Touch screens: every button, link, dropdown and input is at least 44 px (menu buttons, small buttons, theme toggle, logo, text links, dashboard links).
+- Logo no longer wraps on 320 px phones; hero labels sit under the photos on phones instead of covering them; photo credits laid out as blocks.
+- Eye keyboard uses tighter gaps on narrow phones to keep keys as wide as possible.
+
+### Added
+- `tests/responsive.spec.ts`: no page wider than 320/375/1024 px screens (fixed layout viewport, no mobile auto-zoom) and 44 px touch-target check.
+- `deploy/deploy.sh` + `frhaai-deploy` skill for commit → push → deploy with identity allow-list, DB backup and build rollback.
+
 ## [1.0.0-beta] — 2026-12-27 — Phases 9–13 complete
 ### Added
 - Phase 10: Better Auth accounts (email verification, password reset, sessions, roles, rate limiting), PostgreSQL + Prisma 7 schema and migrations, embedded Postgres for local dev, settings sync with calibration consent, data export and account deletion, role-gated admin panel (overview/health, users, providers & API keys with AES-256-GCM encryption and spending limits, usage, subscriptions, feature flags, audit log), FREE/PAID/AUTO processing modes, optional cloud summary endpoint, health endpoint, Docker + Caddy deployment.

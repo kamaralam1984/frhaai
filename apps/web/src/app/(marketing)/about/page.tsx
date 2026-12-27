@@ -55,14 +55,16 @@ export default function AboutPage() {
             <a href="https://unsplash.com/license" className="text-accent underline underline-offset-4" rel="noopener noreferrer" target="_blank">Unsplash License</a>.
             Thank you to these photographers.
           </p>
-          <ul className="mt-6 grid gap-2 text-sm sm:grid-cols-2">
+          <ul className="mt-6 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
             {credits.map((c) => (
               <li key={c.file} className="text-muted">
-                <a href={c.photoUrl} className="text-fg underline-offset-4 hover:underline" rel="noopener noreferrer" target="_blank">
+                <a href={c.photoUrl} className="block font-medium text-fg underline-offset-4 hover:underline" rel="noopener noreferrer" target="_blank">
                   {c.alt ? c.alt.charAt(0).toUpperCase() + c.alt.slice(1) : "Photo"}
-                </a>{" "}
-                by{" "}
-                <a href={c.authorUrl} className="underline-offset-4 hover:underline" rel="noopener noreferrer" target="_blank">{c.author}</a>
+                </a>
+                <span>
+                  by{" "}
+                  <a href={c.authorUrl} className="underline-offset-4 hover:underline" rel="noopener noreferrer" target="_blank">{c.author}</a>
+                </span>
               </li>
             ))}
           </ul>

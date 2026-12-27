@@ -140,6 +140,26 @@ html[data-targets="large"] .btn { min-height: 3.25rem; padding-inline: 1.5rem; f
     text-wrap: balance;
   }
   p { text-wrap: pretty; }
+
+  /* ---- Responsive safety net (every screen size) ----
+     Grid children may shrink below their content (long dropdown labels, commands, URLs),
+     so nothing pushes a page wider than the phone screen. */
+  .grid > * { min-width: 0; }
+  select { max-width: 100%; text-overflow: ellipsis; }
+  code, kbd, pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+  p, li, dd, dt, label, h1, h2, h3, td, th { overflow-wrap: break-word; }
+  img, video, canvas, svg { max-width: 100%; }
+
+  /* Touch screens: every control at least 44×44 px (WCAG 2.5.5), important for shaky hands. */
+  @media (pointer: coarse) {
+    button, select, [role="button"], [role="tab"], [role="switch"],
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]) {
+      min-height: 44px;
+    }
+    a.inline-flex, a.flex { min-height: 44px; }
+    input[type="checkbox"], input[type="radio"] { width: 1.375rem; height: 1.375rem; }
+    input[type="range"] { min-height: 32px; }
+  }
   ::selection { background: var(--accent-soft); color: var(--text); }
 
   /* Visible, consistent focus for keyboard users */

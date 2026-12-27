@@ -117,7 +117,7 @@ export function FaceTest() {
         </label>
         <ul className="mt-5 grid gap-3">
           {(Object.keys(f.mapping) as (keyof FaceMapping)[]).map((g) => (
-            <li key={g} className="grid grid-cols-[auto_1fr_1.3fr] items-center gap-3 text-sm">
+            <li key={g} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.3fr)] items-center gap-3 text-sm">
               <input
                 type="checkbox"
                 aria-label={`Enable ${labels[g]}`}
@@ -129,7 +129,7 @@ export function FaceTest() {
               <select
                 aria-label={`Action for ${labels[g]}`}
                 disabled={!c.enabled[g]}
-                className="h-9 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2 text-fg disabled:opacity-50"
+                className="h-9 w-full min-w-0 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2 text-fg disabled:opacity-50"
                 value={f.mapping[g]}
                 onChange={(e) => set((p) => ({ ...p, mapping: { ...p.mapping, [g]: e.target.value as (typeof actions)[number] } }))}
               >

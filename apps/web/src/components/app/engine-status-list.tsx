@@ -40,7 +40,7 @@ export function EngineStatusList() {
       {rows.map(({ name, icon: Icon, status, href }) => (
         <li key={name} className="flex items-center gap-3 py-3">
           <span className="inline-flex size-9 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon aria-hidden className="size-[18px]" /></span>
-          <Link href={href} className="flex-1 font-medium text-fg hover:text-accent">{name}</Link>
+          <Link href={href} className="flex min-h-11 flex-1 items-center font-medium text-fg hover:text-accent">{name}</Link>
           <Badge tone={status.tone} className="max-w-[55%] truncate">{status.text}</Badge>
         </li>
       ))}
@@ -61,7 +61,7 @@ export function CalibrationSummary() {
       <div className="py-3">
         <p className="font-medium text-fg">No calibration on this device</p>
         <p className="mt-1 text-sm text-muted">Calibrate once to use the gaze pointer.</p>
-        <Link href="/calibrate" className="mt-2 inline-block text-sm font-medium text-accent underline-offset-4 hover:underline">Calibrate now</Link>
+        <Link href="/calibrate" className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-accent underline-offset-4 hover:underline">Calibrate now</Link>
       </div>
     );
   }
@@ -70,7 +70,7 @@ export function CalibrationSummary() {
     <div className="py-3">
       <p className="font-medium text-fg">{q ? `${q.rating[0]!.toUpperCase()}${q.rating.slice(1)} accuracy · ${q.meanErrorPx}px average error` : "Calibrated (not validated)"}</p>
       <p className="mt-1 text-sm text-muted">{calibration.pointCount}-point calibration from {new Date(calibration.createdAt).toLocaleString()}</p>
-      <Link href="/calibrate" className="mt-2 inline-block text-sm font-medium text-accent underline-offset-4 hover:underline">Recalibrate</Link>
+      <Link href="/calibrate" className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-accent underline-offset-4 hover:underline">Recalibrate</Link>
     </div>
   );
 }
