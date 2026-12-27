@@ -48,27 +48,27 @@ export class BlinkEngine extends BaseEngine<BlinkEngineConfig, BlinkExtra> {
     super("blink");
   }
 
-  protected async onInit(c: BlinkEngineConfig) {
+  protected override async onInit(c: BlinkEngineConfig) {
     this.detector.cfg = { ...defaultBlinkConfig, ...c.detector };
     this.mapping = { ...defaultBlinkMapping, ...c.mapping };
   }
 
-  protected async onStart() {
+  protected override async onStart() {
     this.detector.reset();
     this.unsub?.();
     this.unsub = this.config.face.onFrame((f) => this.handle(f));
   }
 
-  protected async onStop() {
+  protected override async onStop() {
     this.unsub?.();
     this.unsub = null;
   }
 
-  protected async onDispose() {
+  protected override async onDispose() {
     this.unsub?.();
   }
 
-  protected statusDetail() {
+  protected override statusDetail() {
     const b = this.detector.baselines();
     return { detail: { blinksPerMinute: this.lastRate, baselineLeft: Math.round(b.left * 100) / 100, baselineRight: Math.round(b.right * 100) / 100 } };
   }

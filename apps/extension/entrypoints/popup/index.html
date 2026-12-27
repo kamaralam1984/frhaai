@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Frha AI</title></head>
+  <body style="width: 320px; padding: 12px">
+    <div class="stack">
+      <div class="row"><h1><img src="/icon/32.png" width="20" height="20" alt="" /> Frha AI</h1><span id="badge" class="badge">Off</span></div>
+      <p id="msg" class="muted" style="margin:0" role="status" aria-live="polite"></p>
+      <div class="row">
+        <button id="start" class="primary" style="flex:1">Start eye control</button>
+        <button id="stop" class="danger" style="flex:1" hidden>Stop all</button>
+      </div>
+      <button id="calibrate">Calibrate</button>
+      <div class="card stack">
+        <label><input type="checkbox" id="site" /> <span>Active on <b id="host">this site</b></span></label>
+        <label><input type="checkbox" id="blink" /> Long blink clicks</label>
+        <label><input type="checkbox" id="rest" /> Rest corner (top-left)</label>
+        <div><div class="row"><span>Dwell time</span><span id="dwellv" class="muted"></span></div><input type="range" id="dwell" min="500" max="2500" step="100" aria-label="Dwell time" /></div>
+        <div><div class="row"><span>Snap to buttons</span><span id="snapv" class="muted"></span></div><input type="range" id="snap" min="0" max="200" step="10" aria-label="Snap radius" /></div>
+      </div>
+      <p class="muted" style="margin:0;font-size:12px">Emergency stop: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>. Video stays on this device.</p>
+      <a href="#" id="options" style="font-size:12px">Blocked sites & settings</a>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

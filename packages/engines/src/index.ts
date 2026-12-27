@@ -5,3 +5,7 @@ export * from "./face";
 export * from "./eye-tracking";
 export * from "./actions";
 export * from "./blink";
+export * from "./face-movement";
+export * from "./hand-gesture";
+export * from "./voice";
+export * from "./fusion";

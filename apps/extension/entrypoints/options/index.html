@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Frha AI settings</title></head>
+  <body style="max-width: 720px; margin: 0 auto; padding: 24px">
+    <div class="stack">
+      <h1>Frha AI — extension settings</h1>
+      <section class="card stack">
+        <h2 style="margin:0;font-size:15px">Never act on these pages</h2>
+        <p class="muted" style="margin:0">One per line. If a page address contains any of these, the pointer is hidden and nothing is clicked. Banking, payments and sign-in pages are included by default.</p>
+        <textarea id="blocklist" rows="10" style="font:13px ui-monospace,monospace;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text)"></textarea>
+        <div class="row"><span class="muted" id="saved" role="status"></span><button id="save" class="primary">Save</button></div>
+      </section>
+      <section class="card stack">
+        <h2 style="margin:0;font-size:15px">Sites you switched off</h2>
+        <ul id="disabled" class="muted" style="margin:0;padding-left:18px"></ul>
+      </section>
+      <section class="card stack">
+        <h2 style="margin:0;font-size:15px">Privacy</h2>
+        <p class="muted" style="margin:0">Camera frames are processed inside this browser and never uploaded. The calibration is stored on this computer as a few numbers.</p>
+        <button id="forget">Delete calibration and settings</button>
+      </section>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

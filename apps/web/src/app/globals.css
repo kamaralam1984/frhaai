@@ -222,3 +222,16 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
   outline-offset: 3px !important;
   border-radius: 8px;
 }
+
+/* Scanning mode highlights */
+[data-scan-hl="row"] {
+  outline: 4px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+[data-scan-hl="key"] {
+  outline: 4px solid var(--accent) !important;
+  outline-offset: 2px;
+  background: var(--accent-soft) !important;
+}

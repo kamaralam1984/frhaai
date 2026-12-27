@@ -238,7 +238,7 @@ export function DemoScenes({ photos }: { photos: Record<SceneId, StaticImageData
         </div>
         <div>
           <MockScreen scene={scene.id} playKey={playKey} reduce={reduce} />
-          <p className="mt-3 text-center text-xs text-muted">Animated illustration of planned features. Not live tracking.</p>
+          <p className="mt-3 text-center text-xs text-muted">Animated illustration, not live tracking. Try the real thing in Control Studio.</p>
         </div>
       </div>
     </div>

@@ -13,6 +13,12 @@ export interface FaceEngineConfig {
   /** Cap on inference rate to save CPU (default 30). */
   maxFps?: number;
   numFaces?: number;
+  /**
+   * "raf" (default) uses requestAnimationFrame. "timer" uses setTimeout, required in
+   * documents that are never rendered. "external": the caller drives processing by calling step()
+   * (e.g. from a Web Worker timer, because hidden documents throttle their own timers to ~1 Hz).
+   */
+  loop?: "raf" | "timer" | "external";
 }
 
 export interface Point3 {
@@ -55,7 +61,7 @@ export class FaceEngine extends BaseEngine<FaceEngineConfig, FaceExtra> {
     super("face");
   }
 
-  protected async onInit(config: FaceEngineConfig): Promise<void> {
+  protected override async onInit(config: FaceEngineConfig): Promise<void> {
     const vision = await import("@mediapipe/tasks-vision");
     let fileset;
     try {
@@ -89,33 +95,33 @@ export class FaceEngine extends BaseEngine<FaceEngineConfig, FaceExtra> {
     }
   }
 
-  protected async onStart(): Promise<void> {
+  protected override async onStart(): Promise<void> {
     if (!this.landmarker) throw faceError("NotInitialised", "Face engine is not initialised.");
     this.meter.reset();
     this.lastVideoTime = -1;
     this.schedule();
   }
 
-  protected async onStop(): Promise<void> {
+  protected override async onStop(): Promise<void> {
     this.cancel();
     this.setPresence(false);
   }
 
-  protected onPause(): void {
+  protected override onPause(): void {
     this.cancel();
   }
 
-  protected onResume(): void {
+  protected override onResume(): void {
     this.schedule();
   }
 
-  protected async onDispose(): Promise<void> {
+  protected override async onDispose(): Promise<void> {
     this.cancel();
     this.landmarker?.close();
     this.landmarker = null;
   }
 
-  protected statusDetail() {
+  protected override statusDetail() {
     return {
       fps: this.state === "running" ? this.meter.fps : undefined,
       latencyMs: this.state === "running" ? this.meter.latencyMs : undefined,
@@ -138,13 +144,27 @@ export class FaceEngine extends BaseEngine<FaceEngineConfig, FaceExtra> {
   // ---- loop ----
   // requestAnimationFrame is used (not requestVideoFrameCallback) because the inference video
   // may be visually hidden, and some browsers skip video-frame callbacks for hidden elements.
+  private timerId: ReturnType<typeof setTimeout> | null = null;
+
+  /** Process the latest video frame now (for loop: "external"). */
+  step() {
+    if (this.config.loop === "external") this.tick();
+  }
+
   private schedule() {
-    this.rafId = requestAnimationFrame(() => this.tick());
+    if (this.config.loop === "external") return;
+    if (this.config.loop === "timer") {
+      this.timerId = setTimeout(() => this.tick(), Math.max(5, Math.floor(1000 / (this.config.maxFps ?? 30) / 2)));
+    } else {
+      this.rafId = requestAnimationFrame(() => this.tick());
+    }
   }
 
   private cancel() {
     if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+    if (this.timerId !== null) clearTimeout(this.timerId);
     this.rafId = null;
+    this.timerId = null;
   }
 
   private tick() {

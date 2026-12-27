@@ -37,7 +37,7 @@ export class CameraEngine extends BaseEngine<CameraConfig, CameraExtra> {
     super("camera");
   }
 
-  protected async onInit(): Promise<void> {
+  protected override async onInit(): Promise<void> {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       throw cameraError("Unsupported", "This browser does not support camera access.", false);
     }
@@ -48,7 +48,7 @@ export class CameraEngine extends BaseEngine<CameraConfig, CameraExtra> {
     await this.refreshDevices();
   }
 
-  protected async onStart(): Promise<void> {
+  protected override async onStart(): Promise<void> {
     const { deviceId, width = 1280, height = 720, frameRate = 30, facingMode = "user" } = this.config;
     const video: MediaTrackConstraints = {
       width: { ideal: width },
@@ -77,24 +77,24 @@ export class CameraEngine extends BaseEngine<CameraConfig, CameraExtra> {
     this.emitter.emit("stream", this.stream);
   }
 
-  protected async onStop(): Promise<void> {
+  protected override async onStop(): Promise<void> {
     this.releaseStream();
   }
 
-  protected onPause(): void {
+  protected override onPause(): void {
     this.stream?.getVideoTracks().forEach((t) => (t.enabled = false));
   }
 
-  protected onResume(): void {
+  protected override onResume(): void {
     this.stream?.getVideoTracks().forEach((t) => (t.enabled = true));
   }
 
-  protected async onDispose(): Promise<void> {
+  protected override async onDispose(): Promise<void> {
     this.releaseStream();
     navigator.mediaDevices?.removeEventListener?.("devicechange", this.onDeviceChange);
   }
 
-  protected statusDetail() {
+  protected override statusDetail() {
     const s = this.stream?.getVideoTracks()[0]?.getSettings();
     return s
       ? { detail: { width: s.width ?? 0, height: s.height ?? 0, frameRate: Math.round(s.frameRate ?? 0), device: this.labelFor(s.deviceId) } }

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Frha AI — calibrate</title></head>
+  <body>
+    <main id="intro" style="max-width:640px;margin:10vh auto;padding:24px" class="stack">
+      <h1 style="font-size:24px">Calibrate Frha AI</h1>
+      <p class="muted">Allow the camera when asked. Then look at each dot until it shrinks, keeping your head still. Calibrate in a normal browser window (not full screen) so the pointer matches web pages. Video never leaves this computer.</p>
+      <div class="card stack">
+        <div class="row"><span>Camera</span><span id="cam" class="badge">Off</span></div>
+        <div class="row"><span>Face</span><span id="face" class="badge">—</span></div>
+      </div>
+      <div class="row" style="justify-content:flex-start;gap:8px">
+        <button id="start" class="primary">Allow camera</button>
+        <button id="go" class="primary" hidden>Start calibration</button>
+      </div>
+      <p id="result" role="status" aria-live="polite"></p>
+    </main>
+    <div id="stage" hidden style="position:fixed;inset:0;background:var(--bg);cursor:none">
+      <p id="step" class="muted" style="position:absolute;top:16px;width:100%;text-align:center;margin:0"></p>
+      <div id="dot" style="position:absolute;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:50%;border:4px solid var(--accent);transition:transform .7s"></div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

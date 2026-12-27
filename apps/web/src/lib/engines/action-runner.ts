@@ -23,6 +23,9 @@ export function currentTarget(): HTMLElement | null {
 export function runAction(action: AppAction, ctx: ActionContext): string | null {
   switch (action) {
     case "click": {
+      // Scanning mode listens for this and selects the highlighted row/key instead.
+      const scan = new CustomEvent("frha:select", { cancelable: true });
+      if (!window.dispatchEvent(scan)) return "Selected";
       const el = currentTarget();
       if (!el) return "Nothing selected to click";
       activate(el);

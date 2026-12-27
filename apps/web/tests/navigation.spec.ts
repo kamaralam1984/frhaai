@@ -45,12 +45,13 @@ test("theme toggle switches to dark and persists", async ({ page }) => {
   await expect(html).toHaveAttribute("data-theme", after!);
 });
 
-test("app sidebar shows unavailable sections as disabled, not links", async ({ page }, info) => {
+test("app sidebar groups sections and every item is a working link", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "sidebar visible on desktop");
   await page.goto("/dashboard");
   const nav = page.getByRole("navigation", { name: "App" });
-  await expect(nav.getByRole("link", { name: "Eye Keyboard" })).toHaveCount(0);
-  await expect(nav.getByText("Eye Keyboard")).toBeVisible();
+  for (const g of ["Control", "Communicate", "Inputs", "Settings"]) await expect(nav.getByText(g, { exact: true })).toBeVisible();
+  await nav.getByRole("link", { name: "Eye Keyboard" }).click();
+  await expect(page).toHaveURL(/eye-keyboard/);
 });
 
 test("auth submit is disabled and explains why", async ({ page }) => {

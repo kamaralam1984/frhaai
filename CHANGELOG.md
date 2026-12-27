@@ -2,6 +2,21 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [0.8.0] — 2026-12-27 — Phases 2–8
+### Added
+- `@frha/engines` package (framework-agnostic): shared engine lifecycle, emitter, rate meter; camera engine; MediaPipe face engine (self-hosted wasm + models); eye-tracking features, ridge-regression calibration with held-out validation, One Euro filter, gaze engine; DOM gaze pointer (magnetic snap, dwell selector); blink detector + engine; face-gesture detector + engine; hand-gesture detector + MediaPipe Gesture Recognizer engine; bilingual voice grammar/matcher, Web Speech and Vosk providers, voice engine with confirmation; fusion action dispatcher.
+- Web app: global TrackingProvider (all engines, one dispatcher), gaze cursor with rest corner and eye-rest reminder, Esc/“stop”/button emergency stop, confirmation dialog, SOS alarm screen, paused banner, action toasts.
+- Pages: camera test, calibrate, blink test, head & face test, hand test, voice, eye keyboard, communication board, smart browser, gesture settings, guided setup, in-app accessibility settings; live dashboard with activity log.
+- On-device learning: keyboard vocabulary, AAC time-of-day suggestions, implicit recalibration.
+- Tests: 69 engine unit tests (Vitest); camera/eye/Phase-8 E2E tests with a fake camera playing a real face photo.
+
+### Changed
+- Product renamed from KVL Eye AI to **Frha AI**.
+- Home page redesigned: image-first, minimal text, animated demo of the five control methods.
+- Muted text colour darkened to #5E6A7B and a darker success text token added, to pass WCAG AA (found by axe).
+- Scroll-reveal animations moved to a JS-optional system so content is never hidden if scripts fail.
+- Dev server runs on port 4317 (tests on 4318) because 3000–3500 are used by other local projects.
+
 ## [0.1.0] — 2026-12-27 — Phase 1: Foundation and design system
 ### Added
 - pnpm + Turborepo monorepo; `apps/web` on Next.js 16.5 (App Router, Turbopack), React 19.3, TypeScript 6 (strict), Tailwind CSS 4, `motion`, Radix UI

@@ -1,3 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+allowBuilds:
+  "@embedded-postgres/darwin-x64": true
+  "@prisma/engines": true
+  prisma: true

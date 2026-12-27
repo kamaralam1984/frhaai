@@ -18,7 +18,7 @@ export const controlMethods = [
     detail:
       "Your webcam follows your eyes. A short calibration teaches the software where you are looking. The pointer gently snaps to nearby buttons so you don’t need pixel-perfect aim, and resting your gaze on a target selects it.",
     goodFor: "Pointing and selecting without hands",
-    status: "in-development" as BuildStatus,
+    status: "available" as BuildStatus,
   },
   {
     id: "blink",
@@ -27,7 +27,7 @@ export const controlMethods = [
     detail:
       "Ordinary blinking is ignored. Clicks come only from deliberate patterns you choose, such as a long blink, a double blink or a single-eye wink, with cooldowns that prevent accidents.",
     goodFor: "Confirming a selection",
-    status: "planned" as BuildStatus,
+    status: "available" as BuildStatus,
   },
   {
     id: "face",
@@ -36,7 +36,7 @@ export const controlMethods = [
     detail:
       "Tilt, nod, turn, open your mouth or smile. Each movement can be switched on or off and mapped to an action. Dead zones keep small involuntary movements from triggering anything.",
     goodFor: "Scrolling and navigation",
-    status: "planned" as BuildStatus,
+    status: "available" as BuildStatus,
   },
   {
     id: "hand",
@@ -45,7 +45,7 @@ export const controlMethods = [
     detail:
       "Recognised on your device from the same camera. Useful when your hands are free but you would rather not touch the computer, for example in a kitchen, lab or workshop.",
     goodFor: "Quick commands from a distance",
-    status: "planned" as BuildStatus,
+    status: "available" as BuildStatus,
   },
   {
     id: "voice",
@@ -54,7 +54,7 @@ export const controlMethods = [
     detail:
       "“Scroll down”, “go back”, “keyboard kholo”. The app always shows whether speech is processed in the cloud by your browser or offline on your device, and asks before doing anything sensitive.",
     goodFor: "Navigation, search and typing",
-    status: "planned" as BuildStatus,
+    status: "available" as BuildStatus,
   },
 ] as const;
 
@@ -152,6 +152,6 @@ export const faqs = [
   },
   {
     q: "Is it ready to use today?",
-    a: "Frha AI is in active development. The device check works today. Eye tracking and the other controls are being built and tested phase by phase. Each feature is marked with its real status on this site.",
+    a: "Yes, in early access. Eye tracking with calibration, blink and head gestures, hand gestures, Hindi and English voice commands, the eye keyboard and the communication board all work in your browser today. We are still testing with real users, so expect improvements. The browser extension for other websites is coming next.",
   },
 ] as const;

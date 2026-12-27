@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { EyeControlPanel, PracticeBoard } from "@/components/eye/eye-control-panel";
 import { LiveCameraPanel } from "@/components/camera/live-camera-panel";
+import { PlatformNotice } from "@/components/app/platform-notice";
 import { DeviceCheck } from "@/components/device-check";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -21,9 +22,9 @@ const roadmap: { name: string; status: BuildStatus; phase: string }[] = [
   { name: "Setup check for lighting and position", status: "available", phase: "Phase 3" },
   { name: "9-point eye calibration with honest quality score", status: "available", phase: "Phase 3" },
   { name: "Gaze pointer, snap-to-button, dwell selection", status: "available", phase: "Phase 3" },
-  { name: "Blink, head and hand gesture actions", status: "planned", phase: "Phases 4–6" },
-  { name: "Voice commands in Hindi and English", status: "planned", phase: "Phase 7" },
-  { name: "Emergency stop (Esc or on-screen button)", status: "available", phase: "Phase 3 · all inputs in Phase 8" },
+  { name: "Blink, head and hand gesture actions", status: "available", phase: "Phases 4–6" },
+  { name: "Voice commands in Hindi and English", status: "available", phase: "Phase 7" },
+  { name: "Emergency stop for every input (Esc, button, “stop”)", status: "available", phase: "Phase 8" },
 ];
 
 export default function ControlStudioPage() {
@@ -33,7 +34,8 @@ export default function ControlStudioPage() {
       <p className="mt-1 max-w-2xl text-muted">
         Start the camera, calibrate once, then turn on eye control. Everything runs on this device. Press Esc anytime to stop.
       </p>
-      <div className="mt-8 grid gap-6 lg:grid-cols-[1.5fr_0.9fr]">
+      <div className="mt-6"><PlatformNotice /></div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1.5fr_0.9fr]">
         <div className="grid gap-6">
           <LiveCameraPanel />
           <PracticeBoard />

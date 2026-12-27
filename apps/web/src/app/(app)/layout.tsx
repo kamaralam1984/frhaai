@@ -6,13 +6,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { ActionToast } from "@/components/eye/action-toast";
+import { ConfirmDialog, PausedBanner, SosOverlay } from "@/components/eye/interaction-overlays";
 import { GazeCursor } from "@/components/eye/gaze-cursor";
 import { TrackingStopButton } from "@/components/eye/tracking-stop-button";
 import { TrackingProvider } from "@/lib/engines/tracking-provider";
+import { MemoryProvider } from "@/lib/memory/memory-provider";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <TrackingProvider>
+    <MemoryProvider>
     <div className="flex min-h-dvh">
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-line bg-surface lg:flex">
         <div className="flex h-16 items-center px-5">
@@ -48,6 +51,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     <GazeCursor />
     <TrackingStopButton />
     <ActionToast />
+    <PausedBanner />
+    <ConfirmDialog />
+    <SosOverlay />
+    </MemoryProvider>
     </TrackingProvider>
   );
 }

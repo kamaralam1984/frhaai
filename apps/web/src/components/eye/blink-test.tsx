@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import type { BlinkAction, BlinkEmit } from "@frha/engines/blink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useTracking, type BlinkMapping } from "@/lib/engines/tracking-provider";
+import { useTracking } from "@/lib/engines/tracking-provider";
+import type { BlinkMapping } from "@/lib/engines/input-settings";
 
 const gestureLabel: Record<string, string> = {
   "natural-blink": "Natural blink (ignored)",
@@ -22,7 +23,7 @@ const actionLabel: Record<BlinkAction, string> = {
   "scroll-down": "Scroll down",
   "scroll-up": "Scroll up",
   "pause-tracking": "Pause eye control",
-  sos: "Emergency alert (Phase 8)",
+  sos: "Emergency alert (asks to confirm)",
 };
 
 /** Live closure signal graph drawn from real blendshape values. */
@@ -51,7 +52,7 @@ function SignalGraph() {
       ctx.clearRect(0, 0, w, h);
       const css = getComputedStyle(document.documentElement);
       // threshold line
-      const th = t.blink.config.closeLevel;
+      const th = t.inputs.blink.config.closeLevel;
       ctx.strokeStyle = css.getPropertyValue("--border-strong");
       ctx.setLineDash([6, 6]);
       ctx.beginPath();
@@ -122,7 +123,10 @@ export function BlinkTest() {
 
   const running = t.phase === "running";
   const remaining = falseTest ? Math.max(0, Math.ceil((falseTest.until - now) / 1000)) : 0;
-  const c = t.blink.config;
+  const c = t.inputs.blink.config;
+  const blink = t.inputs.blink;
+  const setBlink = (p: { enabled?: boolean; config?: Partial<typeof c>; mapping?: Partial<BlinkMapping> }) =>
+    t.updateInputs((prev) => ({ ...prev, blink: { enabled: p.enabled ?? prev.blink.enabled, config: { ...prev.blink.config, ...p.config }, mapping: { ...prev.blink.mapping, ...p.mapping } } }));
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
@@ -170,22 +174,22 @@ export function BlinkTest() {
       <section aria-labelledby="cfg" className="rounded-[var(--radius-card)] border border-line bg-surface p-5">
         <h2 id="cfg" className="font-display font-semibold text-fg">Blink actions</h2>
         <label className="mt-4 flex items-start gap-3 rounded-lg border border-line p-3">
-          <input type="checkbox" className="mt-1 size-4 accent-[var(--accent)]" checked={t.blink.enabled} onChange={(e) => t.updateBlink({ enabled: e.target.checked })} />
+          <input type="checkbox" className="mt-1 size-4 accent-[var(--accent)]" checked={blink.enabled} onChange={(e) => setBlink({ enabled: e.target.checked })} />
           <span>
             <span className="font-medium text-fg">Let blink gestures perform actions</span>
             <span className="block text-sm text-muted">Off by default. Natural blinks are always ignored.</span>
           </span>
         </label>
         <div className="mt-5 grid gap-4">
-          {(Object.keys(t.blink.mapping) as (keyof BlinkMapping)[]).map((g) => (
+          {(Object.keys(blink.mapping) as (keyof BlinkMapping)[]).map((g) => (
             <label key={g} className="grid gap-1.5 text-sm">
               <span className="font-medium text-fg">{gestureLabel[g]}</span>
               <select
                 className="h-10 rounded-[var(--radius-control)] border border-line-strong bg-surface px-3 text-fg"
-                value={t.blink.mapping[g]}
-                onChange={(e) => t.updateBlink({ mapping: { [g]: e.target.value as BlinkAction } })}
+                value={blink.mapping[g]}
+                onChange={(e) => setBlink({ mapping: { [g]: e.target.value as BlinkAction } })}
               >
-                {(Object.keys(actionLabel) as BlinkAction[]).filter((a) => a !== "sos").map((a) => (
+                {(Object.keys(actionLabel) as BlinkAction[]).map((a) => (
                   <option key={a} value={a}>{actionLabel[a]}</option>
                 ))}
               </select>
@@ -205,7 +209,7 @@ export function BlinkTest() {
                 <label htmlFor={s.k} className="font-medium text-fg">{s.label}</label>
                 <span className="tabular-nums text-muted">{c[s.k]} ms</span>
               </div>
-              <input id={s.k} type="range" min={s.min} max={s.max} step={s.step} value={c[s.k]} onChange={(e) => t.updateBlink({ config: { [s.k]: Number(e.target.value) } })} className="accent-[var(--accent)]" />
+              <input id={s.k} type="range" min={s.min} max={s.max} step={s.step} value={c[s.k]} onChange={(e) => setBlink({ config: { [s.k]: Number(e.target.value) } })} className="accent-[var(--accent)]" />
             </div>
           ))}
           <div className="grid gap-1.5">
@@ -213,7 +217,7 @@ export function BlinkTest() {
               <label htmlFor="sens" className="font-medium text-fg">Closure sensitivity</label>
               <span className="tabular-nums text-muted">{Math.round((1 - c.closeLevel) * 100)}%</span>
             </div>
-            <input id="sens" type="range" min={0.3} max={0.8} step={0.05} value={1.1 - c.closeLevel} onChange={(e) => { const close = Math.round((1.1 - Number(e.target.value)) * 100) / 100; t.updateBlink({ config: { closeLevel: close, openLevel: Math.max(0.1, close - 0.2) } }); }} className="accent-[var(--accent)]" />
+            <input id="sens" type="range" min={0.3} max={0.8} step={0.05} value={1.1 - c.closeLevel} onChange={(e) => { const close = Math.round((1.1 - Number(e.target.value)) * 100) / 100; setBlink({ config: { closeLevel: close, openLevel: Math.max(0.1, close - 0.2) } }); }} className="accent-[var(--accent)]" />
           </div>
         </div>
         <p className="mt-5 text-xs text-muted">

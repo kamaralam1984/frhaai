@@ -45,28 +45,28 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
     super("eye");
   }
 
-  protected async onInit(config: EyeEngineConfig): Promise<void> {
+  protected override async onInit(config: EyeEngineConfig): Promise<void> {
     this.applyResponsiveness(config.responsiveness ?? 0.5);
   }
 
-  protected async onStart(): Promise<void> {
+  protected override async onStart(): Promise<void> {
     this.unsub?.();
     this.unsub = this.config.face.onFrame((f) => this.handle(f));
     this.filter.reset();
     this.meter.reset();
   }
 
-  protected async onStop(): Promise<void> {
+  protected override async onStop(): Promise<void> {
     this.unsub?.();
     this.unsub = null;
   }
 
-  protected async onDispose(): Promise<void> {
+  protected override async onDispose(): Promise<void> {
     this.unsub?.();
     this.unsub = null;
   }
 
-  protected statusDetail() {
+  protected override statusDetail() {
     return {
       fps: this.state === "running" ? this.meter.fps : undefined,
       detail: {

@@ -1,0 +1,107 @@
+import { BlinkEngine } from "@frha/engines/blink";
+import { CameraEngine } from "@frha/engines/camera";
+import { EyeTrackingEngine } from "@frha/engines/eye-tracking";
+import { FaceEngine } from "@frha/engines/face";
+import type { Msg } from "../../src/messages";
+
+/**
+ * Offscreen document: runs the camera and vision engines in the background.
+ * Only chrome.runtime messaging is available here. Nothing leaves the device.
+ */
+const video = document.createElement("video");
+video.muted = true;
+video.playsInline = true;
+document.body.append(video);
+
+let camera: CameraEngine | null = null;
+let face: FaceEngine | null = null;
+let eye: EyeTrackingEngine | null = null;
+let blink: BlinkEngine | null = null;
+let lastSent = 0;
+const ticker = new Worker(chrome.runtime.getURL("/tick-worker.js"));
+ticker.onmessage = () => face?.step();
+
+const send = (m: Msg) => chrome.runtime.sendMessage(m).catch(() => {});
+
+async function start(msg: Extract<Msg, { type: "offscreen:start" }>) {
+  const stage = (s: string) => send({ type: "offscreen:status", status: { stage: s } });
+  try {
+    stage("camera");
+    camera ??= new CameraEngine();
+    if (camera.getStatus().state === "idle") {
+      camera.onStatus((s) => {
+        if (s.state === "error") send({ type: "offscreen:status", status: { state: "error", error: s.error?.message } });
+      });
+      await camera.init({ width: 1280, height: 720, frameRate: 30 });
+    }
+    await camera.start();
+    stage("video");
+    video.srcObject = camera.getStream();
+    // play() may never resolve in a document that isn't rendered; wait for frame data instead.
+    void video.play().catch(() => {});
+    await new Promise<void>((resolve, reject) => {
+      if (video.readyState >= 2) return resolve();
+      const t = setTimeout(() => reject(new Error("The camera stream didn't deliver frames.")), 8000);
+      video.addEventListener("loadeddata", () => { clearTimeout(t); resolve(); }, { once: true });
+    });
+    stage("face-model");
+
+    face ??= new FaceEngine();
+    if (face.getStatus().state === "idle") {
+      face.onPresence((p) => send({ type: "offscreen:status", status: { facePresent: p } }));
+      face.onStatus((s) => s.fps && send({ type: "offscreen:status", status: { fps: s.fps } }));
+      await face.init({ wasmBaseUrl: chrome.runtime.getURL("/mediapipe/wasm"), modelUrl: chrome.runtime.getURL("/models/face_landmarker.task"), video, maxFps: 30, loop: "external" });
+    }
+    await face.start();
+    ticker.postMessage("start");
+    stage("eye");
+
+    eye ??= new EyeTrackingEngine();
+    if (eye.getStatus().state === "idle") {
+      eye.onGaze((g) => {
+        const now = performance.now();
+        if (now - lastSent < 30) return; // ~30 Hz to the page
+        lastSent = now;
+        const m = eye!.getModel();
+        send({ type: "offscreen:gaze", x: g.x, y: g.y, confidence: g.confidence, screenW: m?.screen.width ?? 1, screenH: m?.screen.height ?? 1 });
+      });
+      await eye.init({ face, model: msg.model, responsiveness: msg.settings.responsiveness });
+    } else {
+      eye.setModel(msg.model);
+      eye.setResponsiveness(msg.settings.responsiveness);
+    }
+    await eye.start();
+
+    blink ??= new BlinkEngine();
+    if (blink.getStatus().state === "idle") {
+      blink.onGesture((g) => {
+        if (g.gesture !== "natural-blink") send({ type: "offscreen:blink", gesture: g.gesture });
+      });
+      await blink.init({ face });
+    }
+    await blink.start();
+    send({ type: "offscreen:status", status: { state: "running", error: undefined } });
+  } catch (err) {
+    const e = err as { code?: string; message?: string };
+    const msgText = e.code === "PermissionDenied" ? "Camera permission is needed. Open Calibrate and allow the camera." : (e.message ?? "Could not start the camera.");
+    send({ type: "offscreen:status", status: { state: "error", error: msgText } });
+  }
+}
+
+async function stop() {
+  ticker.postMessage("stop");
+  await blink?.stop();
+  await eye?.stop();
+  await face?.stop();
+  await camera?.stop();
+  video.srcObject = null;
+}
+
+chrome.runtime.onMessage.addListener((msg: Msg) => {
+  if (msg.type === "offscreen:start") void start(msg);
+  if (msg.type === "offscreen:stop") void stop();
+  if (msg.type === "offscreen:settings") eye?.setResponsiveness(msg.settings.responsiveness);
+});
+
+// Tell the service worker we are listening.
+void send({ type: "offscreen:ready" });

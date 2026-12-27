@@ -17,10 +17,10 @@ const center: { name: string; status: BuildStatus }[] = [
   { name: "Text size, high contrast, reduced motion, larger buttons", status: "available" },
   { name: "Full keyboard access and visible focus", status: "available" },
   { name: "Screen reader landmarks and labels", status: "available" },
-  { name: "Cursor size and colour for eye control", status: "planned" },
-  { name: "Voice assistance and read-aloud", status: "planned" },
-  { name: "Caregiver setup mode", status: "planned" },
-  { name: "Scanning mode", status: "planned" },
+  { name: "Pointer size, dwell time and smoothing for eye control", status: "available" },
+  { name: "Voice assistance and read-aloud", status: "available" },
+  { name: "Caregiver setup mode", status: "available" },
+  { name: "Scanning mode", status: "available" },
 ];
 
 export default function AccessibilityPage() {

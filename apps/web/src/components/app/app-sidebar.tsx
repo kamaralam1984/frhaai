@@ -2,14 +2,18 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { appNav } from "@/components/app/app-nav";
+import { appNavGroups } from "@/components/app/app-nav";
 import { cn } from "@/lib/utils";
 
 export function AppNavList({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   return (
+    <div className="grid gap-4">
+      {appNavGroups.map((group) => (
+        <div key={group.label}>
+          <p className="px-3 pb-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted">{group.label}</p>
     <ul className="grid gap-0.5">
-      {appNav.map((item) => {
+      {group.items.map((item) => {
         const Icon = item.icon;
         const active = pathname === item.href;
         if (!item.available) {
@@ -34,7 +38,7 @@ export function AppNavList({ onNavigate }: { onNavigate?: () => void }) {
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex min-h-11 items-center gap-3 rounded-[var(--radius-control)] px-3 text-[0.9375rem] transition-colors",
+                "flex min-h-10 items-center gap-3 rounded-[var(--radius-control)] px-3 text-[0.9375rem] transition-colors",
                 active ? "bg-accent-soft font-medium text-accent" : "text-fg hover:bg-surface-2",
               )}
             >
@@ -45,5 +49,8 @@ export function AppNavList({ onNavigate }: { onNavigate?: () => void }) {
         );
       })}
     </ul>
+        </div>
+      ))}
+    </div>
   );
 }

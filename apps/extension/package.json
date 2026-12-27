@@ -1,0 +1,22 @@
+{
+  "name": "@frha/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Frha AI browser extension: hands-free eye and blink control on any website.",
+  "scripts": {
+    "prepare-assets": "node scripts/copy-assets.mjs",
+    "dev": "pnpm prepare-assets && wxt",
+    "build": "pnpm prepare-assets && wxt build",
+    "zip": "pnpm prepare-assets && wxt zip",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@frha/engines": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "typescript": "~6.0.3",
+    "wxt": "0.21.5"
+  }
+}

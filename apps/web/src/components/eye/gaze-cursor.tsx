@@ -15,7 +15,12 @@ export function GazeCursor() {
   const dotRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<SVGCircleElement>(null);
   const highlighted = useRef<HTMLElement | null>(null);
-  const { eyeControl, settings, subscribeGaze, calibration, setCalibration, lastFeatures } = t;
+  const { eyeControl, settings, subscribeGaze, calibration, setCalibration, lastFeatures, paused, dispatch, inputs, announce } = t;
+  const pausedRef = useRef(paused);
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+  const cornerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!eyeControl) return;
@@ -40,9 +45,41 @@ export function GazeCursor() {
       highlighted.current = el;
     };
 
+    // Rest corner: look at the top-left corner for 1.5 s to pause/resume everything.
+    const CORNER = 90;
+    let cornerSince: number | null = null;
+    let cornerLatched = false;
+    // Fatigue reminder
+    const startedAt = performance.now();
+    let lastReminder = startedAt;
+
     const unsub = subscribeGaze((g) => {
       const now = performance.now();
       lowConfidence = g.confidence < 0.35;
+      if (inputs.fatigueMinutes > 0 && now - lastReminder > inputs.fatigueMinutes * 60_000) {
+        lastReminder = now;
+        announce("Time for a short break: look away from the screen for 20 seconds.");
+      }
+      if (inputs.restCorner && !lowConfidence && g.x < CORNER && g.y < CORNER) {
+        cornerSince ??= now;
+        const p = Math.min((now - cornerSince) / 1500, 1);
+        if (cornerRef.current) cornerRef.current.style.setProperty("--p", String(p));
+        if (p >= 1 && !cornerLatched) {
+          cornerLatched = true;
+          dispatch("eye", pausedRef.current ? "resume-tracking" : "pause-tracking", { metadata: { gesture: "rest-corner" } });
+        }
+      } else {
+        cornerSince = null;
+        cornerLatched = false;
+        if (cornerRef.current) cornerRef.current.style.setProperty("--p", "0");
+      }
+      if (pausedRef.current) {
+        target = { x: g.x, y: g.y };
+        setHighlight(null);
+        if (ringRef.current) ringRef.current.style.strokeDashoffset = String(C);
+        dwell.reset();
+        return;
+      }
       const snap = lowConfidence ? null : findSnapTarget(index, g.x, g.y, { radius: settings.snapRadius }, now);
       target = snap ? { x: snap.x, y: snap.y } : { x: g.x, y: g.y };
       setHighlight(snap?.el ?? null);
@@ -76,16 +113,28 @@ export function GazeCursor() {
       window.removeEventListener("resize", invalidate);
       setHighlight(null);
     };
-  }, [eyeControl, settings.dwellMs, settings.snapRadius, subscribeGaze, calibration, setCalibration, lastFeatures]);
+  }, [eyeControl, settings.dwellMs, settings.snapRadius, subscribeGaze, calibration, setCalibration, lastFeatures, inputs.restCorner, inputs.fatigueMinutes, dispatch, announce]);
 
   if (!eyeControl) return null;
   const s = settings.cursorSize;
   return (
+    <>
+    {inputs.restCorner && (
+      <div
+        ref={cornerRef}
+        aria-hidden
+        data-gaze-ignore
+        className="pointer-events-none fixed left-0 top-0 z-[89] size-[90px] rounded-br-[90px] bg-accent/10 [--p:0]"
+        style={{ boxShadow: "inset 0 0 0 calc(var(--p) * 6px) var(--accent)" }}
+      >
+        <span className="absolute left-2 top-2 text-[10px] font-semibold uppercase tracking-wide text-accent">{paused ? "Resume" : "Rest"}</span>
+      </div>
+    )}
     <div
       ref={dotRef}
       aria-hidden
       data-gaze-ignore
-      className="pointer-events-none fixed left-0 top-0 z-[90] transition-opacity data-[low=true]:opacity-40"
+      className={`pointer-events-none fixed left-0 top-0 z-[90] transition-opacity data-[low=true]:opacity-40 ${paused ? "opacity-30 grayscale" : ""}`}
       style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2 }}
     >
       <svg viewBox="0 0 40 40" className="size-full drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]">
@@ -106,5 +155,6 @@ export function GazeCursor() {
         <circle cx="20" cy="20" r="3.5" fill="var(--accent)" stroke="white" strokeWidth="1.5" />
       </svg>
     </div>
+    </>
   );
 }
