@@ -208,6 +208,15 @@ Admin (role-gated): `/admin/*`
 
 HTTPS (Caddy), server-only secrets, Zod validation on every server input, rate limiting on auth + APIs, role-based access for admin, CSP headers, permission errors handled explicitly, data export/deletion for accounts. Details go in `SECURITY.md` (Phase 1+).
 
-## 14. Open decisions
+## 14. Decisions taken during build
+
+- Next.js 16 (not 15); Node 26 LTS; Tailwind 4; `motion` (renamed Framer Motion).
+- Better Auth (stable) instead of the Auth.js v5 beta; Prisma 7 with the pg driver adapter.
+- Local development DB: embedded PostgreSQL (no global install); production: PostgreSQL in Docker.
+- MediaPipe inference runs on the main thread with requestAnimationFrame in the web app; the extension's offscreen document drives it from a Web Worker timer because hidden documents throttle timers and never fire rAF.
+- Desktop app uses **Electron** instead of Tauri because no Rust toolchain was available; cursor control via @nut-tree-fork/nut-js.
+- Scroll-reveal animations use a JS-optional inline script so content is never hidden if bundles fail.
+
+## 15. Open decisions (historical)
 
 See PROJECT_AUDIT.md §5 (Node LTS, Next 16, auth library, git, local DB).

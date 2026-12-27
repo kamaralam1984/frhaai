@@ -1,0 +1,12 @@
+**/node_modules
+**/.next
+**/.output
+**/.wxt
+**/.data
+**/test-results
+**/playwright-report
+apps/web/public/mediapipe
+apps/extension/public/mediapipe
+apps/extension/public/models
+.git
+deploy/.env

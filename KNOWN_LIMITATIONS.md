@@ -8,17 +8,20 @@
 - Hindi text-to-speech depends on voices installed on the user's device.
 - iOS Safari has stricter camera, performance and speech limits.
 
-## Current build (end of Phase 8)
-- **Not yet tested with real users** with motor disabilities, nor on real phones, Safari or Firefox. All E2E tests run in Google Chrome (Playwright's Chromium doesn't support macOS 13).
-- Camera tests use Chrome's fake camera playing a **still photo of a real face**: this proves the pipeline (detection, landmarks, calibration flow, cleanup) but not gaze accuracy, blink detection or gestures with a moving person.
-- **Hand gestures and voice could not be tested live** in automation (no hands or microphone in headless Chrome). Their logic is unit-tested; the UI is E2E-tested with typed commands.
-- **Webcam gaze accuracy** depends heavily on lighting, head stillness and camera placement; still photos correctly score “poor”. A real-user accuracy study is pending.
-- **Offline voice** (Vosk) adapter is implemented but the `vosk-browser` package and language models are not installed; selecting it reports “model missing”.
-- **Browser speech recognition** (Chrome/Edge) sends audio to the browser vendor; labelled “Cloud” in the UI. Unavailable in Firefox.
-- **SOS** only alarms locally. Caregiver notifications need accounts (Phase 10). Not a replacement for emergency services.
-- Eye control works **inside the Frha AI app only**. Other websites need the extension (Phase 11).
+## Current build (all phases)
+- **Not yet tested with real users** with motor disabilities, or on real Android/iPhone devices, Safari or Firefox. Automated tests run in Google Chrome (web) and Playwright's Chromium (extension).
+- Camera tests use a fake camera playing a **still photo of a real face**: they prove detection, landmarks, calibration flow, extension pipeline and cleanup, but not gaze accuracy, blink, gesture or head-movement detection with a moving person. Those detectors are covered by unit tests with synthetic signals.
+- **Hand gestures and voice weren't tested live** (no hands or microphone in automation). Voice UI is tested with typed commands.
+- **Webcam gaze accuracy** depends on lighting, head stillness and camera placement; still photos correctly score “poor”. A real-user accuracy study is pending.
+- **Offline voice** (Vosk) adapter exists, but `vosk-browser` and models aren't installed; selecting it reports “model missing”. WebLLM (in-browser LLM) isn't implemented; the local AI assistant uses Ollama only.
+- Browser speech recognition (Chrome/Edge) is cloud-processed by the browser vendor (labelled “Cloud”).
+- **SOS** alarms locally only; caregiver phone/SMS alerts aren't wired yet (contacts table exists).
+- **Extension:** works in Chromium-based browsers; not published to the Chrome Web Store; can't run on browser-internal pages; tracking ran at ~11 fps in headless tests (real GPU should be faster).
+- **Desktop app:** Electron (not Tauri). Tested in dry-run mode only — the real cursor wasn't moved in automation, and clicking other apps on macOS needs the user to grant Accessibility permission. Not code-signed. Calibrate in full screen for the pointer to match the whole screen; multi-monitor setups use the primary display only.
+- **Deployment:** Docker files are written but weren't built on the dev machine (no Docker there). Real SMTP delivery not tested (file-log mode used in tests).
+- Billing for organisation plans isn't integrated (plan is set manually by admins).
+- CSP header not yet set; rate limiting is in-memory (single instance).
 - Calibration is per screen size; resizing the window requires recalibrating.
-- Accounts are UI only; Privacy and Terms are drafts pending legal review.
-- App chrome is English only; tiles, keyboard and voice are bilingual.
-- PWA install/offline support not yet implemented (Phase 9).
+- App chrome is English; tiles, keyboard and voice are bilingual.
+- Privacy and Terms are drafts pending legal review.
 - The project path contains spaces; all scripts quote paths.

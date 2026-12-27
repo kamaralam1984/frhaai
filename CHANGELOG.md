@@ -2,6 +2,18 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [1.0.0-beta] — 2026-12-27 — Phases 9–13 complete
+### Added
+- Phase 10: Better Auth accounts (email verification, password reset, sessions, roles, rate limiting), PostgreSQL + Prisma 7 schema and migrations, embedded Postgres for local dev, settings sync with calibration consent, data export and account deletion, role-gated admin panel (overview/health, users, providers & API keys with AES-256-GCM encryption and spending limits, usage, subscriptions, feature flags, audit log), FREE/PAID/AUTO processing modes, optional cloud summary endpoint, health endpoint, Docker + Caddy deployment.
+- Phase 12: Electron desktop app with system-wide gaze cursor, dwell/long-blink clicks, global emergency stop, macOS Accessibility permission flow; System-wide control panel in Control Studio (desktop only).
+- Phase 11: offscreen ready handshake and worker-driven tracking loop (2 → 11 fps in tests).
+- Docs: DEPLOYMENT, API_DOCUMENTATION, DATABASE_SCHEMA, TESTING_REPORT, PRODUCTION_READINESS, OWNER_CHECKLIST; SECURITY and KNOWN_LIMITATIONS updated.
+
+### Changed
+- Auth pages now real forms (previously UI only).
+- Face engine supports `loop: "timer" | "external"` for hidden documents.
+- Desktop uses Electron instead of Tauri (no Rust toolchain available).
+
 ## [0.8.0] — 2026-12-27 — Phases 2–8
 ### Added
 - `@frha/engines` package (framework-agnostic): shared engine lifecycle, emitter, rate meter; camera engine; MediaPipe face engine (self-hosted wasm + models); eye-tracking features, ridge-regression calibration with held-out validation, One Euro filter, gaze engine; DOM gaze pointer (magnetic snap, dwell selector); blink detector + engine; face-gesture detector + engine; hand-gesture detector + MediaPipe Gesture Recognizer engine; bilingual voice grammar/matcher, Web Speech and Vosk providers, voice engine with confirmation; fusion action dispatcher.

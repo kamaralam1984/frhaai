@@ -54,10 +54,10 @@ test("app sidebar groups sections and every item is a working link", async ({ pa
   await expect(page).toHaveURL(/eye-keyboard/);
 });
 
-test("auth submit is disabled and explains why", async ({ page }) => {
+test("sign-in form is usable and guest mode is offered", async ({ page }) => {
   await page.goto("/login");
-  await expect(page.getByRole("button", { name: "Sign in" })).toBeDisabled();
-  await expect(page.getByText("Accounts aren’t open yet")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
+  await expect(page.getByLabel("Email")).toBeVisible();
   await page.getByRole("link", { name: "Continue as guest" }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 });

@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { EyeControlPanel, PracticeBoard } from "@/components/eye/eye-control-panel";
 import { LiveCameraPanel } from "@/components/camera/live-camera-panel";
 import { PlatformNotice } from "@/components/app/platform-notice";
+import { SystemControl } from "@/components/desktop/system-control";
 import { DeviceCheck } from "@/components/device-check";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ export default function ControlStudioPage() {
         <Suspense fallback={null}>
           <EyeControlPanel />
         </Suspense>
+        <SystemControl />
         <section aria-labelledby="coming" className="rounded-[var(--radius-card)] border border-line bg-surface">
           <h2 id="coming" className="border-b border-line px-5 py-4 font-display font-semibold text-fg">What Control Studio can do</h2>
           <ul className="divide-y divide-line">

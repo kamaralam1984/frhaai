@@ -5,9 +5,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dataDir = join(here, "..", ".data", "pg");
-const port = Number(process.env.DEV_DB_PORT ?? 54329);
-const pg = new EmbeddedPostgres({ databaseDir: dataDir, user: "frha", password: "frha-dev", port, persistent: true });
+const dataDir = process.env.DEV_DB_DIR ?? join(here, "..", ".data", "pg");
+const port = Number(process.env.DEV_DB_PORT ?? 54419);
+const socketDir = join(here, "..", ".data");
+// Keep the unix socket inside the project (the system /tmp may not be writable) and listen on localhost only.
+const pg = new EmbeddedPostgres({ databaseDir: dataDir, user: "frha", password: "frha-dev", port, persistent: true, postgresFlags: ["-k", socketDir, "-h", "localhost"] });
 
 const fresh = !existsSync(join(dataDir, "PG_VERSION"));
 if (fresh) await pg.initialise();

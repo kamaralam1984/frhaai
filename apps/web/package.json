@@ -5,11 +5,15 @@
   "scripts": {
     "predev": "node scripts/copy-mediapipe.mjs",
     "dev": "next dev -p 4317",
-    "prebuild": "node scripts/copy-mediapipe.mjs",
+    "prebuild": "node scripts/copy-mediapipe.mjs && prisma generate",
     "build": "next build",
     "start": "next start -p 4317",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:dev": "node scripts/dev-db.mjs",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@frha/engines": "workspace:*",
@@ -29,6 +33,7 @@
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "server-only": "^0.0.1",
     "tailwind-merge": "^3.7.3",
     "zod": "^4.6.7"
   },

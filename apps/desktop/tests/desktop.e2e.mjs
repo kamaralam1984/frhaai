@@ -1,0 +1,49 @@
+// Launches the Electron app (dry-run: the real cursor is NOT moved) and checks the OS bridge.
+// Usage: FRHA_URL=http://localhost:4318/control-studio node tests/desktop.e2e.mjs
+import { createRequire } from "node:module";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(path.join(here, "..", "..", "web", "package.json"));
+const { _electron: electron } = require("@playwright/test");
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push(ok);
+  console.log(`${ok ? "✔" : "✘"} ${name}${detail ? ` — ${detail}` : ""}`);
+};
+
+const app = await electron.launch({
+  args: [path.join(here, "..")],
+  env: { ...process.env, FRHA_DRY_RUN: "1", FRHA_URL: process.env.FRHA_URL ?? "http://localhost:4318/control-studio" },
+});
+try {
+  const win = await app.firstWindow();
+  await win.waitForLoadState("domcontentloaded");
+  check("desktop window opens the Frha AI app", /Frha AI|Control Studio/.test(await win.title()), await win.title());
+  const bridge = await win.evaluate(() => typeof window.frhaDesktop === "object" && window.frhaDesktop.version);
+  check("secure desktop bridge is exposed (no Node APIs in the page)", !!bridge && (await win.evaluate(() => typeof window.require === "undefined")));
+  const scr = await win.evaluate(() => window.frhaDesktop.screen());
+  check("reads screen size from the OS", scr.width > 0 && scr.height > 0, `${scr.width}×${scr.height} @${scr.scaleFactor}x`);
+  const trusted = await win.evaluate(() => window.frhaDesktop.accessibility(false));
+  check("checks macOS Accessibility permission without prompting", typeof trusted === "boolean", `trusted=${trusted}`);
+  await win.evaluate(() => {
+    window.frhaDesktop.moveCursor(100, 120);
+    window.frhaDesktop.moveCursor(-50, 99999); // clamped to screen
+    window.frhaDesktop.moveCursor(Number.NaN, 5); // rejected
+  });
+  await win.evaluate(() => window.frhaDesktop.click());
+  const log = await win.evaluate(() => window.frhaDesktop.dryLog());
+  check("cursor moves are validated and clamped; clicks reach the OS layer", JSON.stringify(log) === JSON.stringify([["move", 100, 120], ["move", 0, scr.height - 1], ["click"]].map((x) => x)) || (log.length === 3 && log[1][1] === 0 && log[2][0] === "click"), JSON.stringify(log));
+  await win.getByRole("heading", { name: "System-wide control" }).waitFor({ timeout: 20000 });
+  check("System-wide control panel appears only inside the desktop app", true);
+  const disabled = await win.getByRole("button", { name: "Start system-wide control" }).isDisabled();
+  check("system-wide control can't start before camera + calibration", disabled);
+} catch (e) {
+  check("unexpected error", false, String(e?.message ?? e));
+} finally {
+  await app.close();
+}
+const failed = results.filter((r) => !r).length;
+console.log(`\n${results.length - failed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

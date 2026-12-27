@@ -1,0 +1,54 @@
+import "server-only";
+import { betterAuth } from "better-auth";
+import { prismaAdapter } from "better-auth/adapters/prisma";
+import { nextCookies } from "better-auth/next-js";
+import { admin } from "better-auth/plugins";
+import { db } from "@/lib/server/db";
+import { sendMail } from "@/lib/server/mailer";
+
+const adminEmails = (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+
+function build() {
+  return betterAuth({
+    appName: "Frha AI",
+    baseURL: process.env.BETTER_AUTH_URL,
+    secret: process.env.BETTER_AUTH_SECRET,
+    database: prismaAdapter(db(), { provider: "postgresql" }),
+    emailAndPassword: {
+      enabled: true,
+      requireEmailVerification: true,
+      minPasswordLength: 10,
+      sendResetPassword: async ({ user, url }) => {
+        await sendMail(user.email, "Reset your Frha AI password", `Open this link to choose a new password:\n\n${url}\n\nIf you didn't ask for this, ignore this email.`);
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }) => {
+        await sendMail(user.email, "Verify your Frha AI email", `Welcome to Frha AI. Confirm your email address:\n\n${url}`);
+      },
+    },
+    session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
+    rateLimit: { enabled: true, window: 60, max: 30 },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => ({ data: { ...user, role: adminEmails.includes(user.email.toLowerCase()) ? "admin" : "user" } }),
+        },
+      },
+    },
+    plugins: [admin(), nextCookies()],
+  });
+}
+
+type Auth = ReturnType<typeof build>;
+const g = globalThis as unknown as { __frhaAuth?: Auth };
+
+/** Lazily constructed so builds and pages without a database still work (Guest Mode). */
+export function auth(): Auth {
+  g.__frhaAuth ??= build();
+  return g.__frhaAuth;
+}
+
+export const authConfigured = () => !!(process.env.DATABASE_URL && process.env.BETTER_AUTH_SECRET);

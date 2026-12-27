@@ -18,3 +18,5 @@ next-env.d.ts
 apps/web/public/mediapipe/
 apps/web/.data/
 apps/web/src/generated/
+
+deploy/.env

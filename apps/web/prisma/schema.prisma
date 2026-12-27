@@ -197,6 +197,10 @@ model ProviderConfiguration {
   model         String?
   priority      Int      @default(100)
   monthlyLimitUsd Float  @default(0)
+  /** Used to estimate spend from token usage; 0 = unknown (provider then can't be used, to avoid unbounded cost) */
+  pricePer1kTokensUsd Float @default(0)
+  lastTestOk    Boolean?
+  lastTestAt    DateTime?
   updatedAt     DateTime @updatedAt
   usage         UsageRecord[]
 }
@@ -270,5 +274,12 @@ model CaregiverLink {
 model FeatureFlag {
   key       String   @id
   enabled   Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+/** Server-wide settings (e.g. processing mode FREE | PAID | AUTO). */
+model AppSetting {
+  key       String   @id
+  value     Json
   updatedAt DateTime @updatedAt
 }

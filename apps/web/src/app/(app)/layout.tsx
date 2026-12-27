@@ -39,7 +39,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-1.5">
             <ThemeToggle />
             <Button asChild variant="secondary" size="sm">
-              <Link href="/login">Sign in</Link>
+              <Link href="/account">Account</Link>
             </Button>
           </div>
         </header>

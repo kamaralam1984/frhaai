@@ -1,0 +1,18 @@
+// Narrow, validated bridge between the Frha AI web app and the OS. No Node APIs are exposed.
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("frhaDesktop", {
+  version: "0.1.0",
+  platform: process.platform,
+  screen: () => ipcRenderer.invoke("frha:screen"),
+  accessibility: (prompt) => ipcRenderer.invoke("frha:accessibility", !!prompt),
+  moveCursor: (x, y) => ipcRenderer.send("frha:move", Number(x), Number(y)),
+  click: () => ipcRenderer.invoke("frha:click"),
+  fullscreen: (on) => ipcRenderer.invoke("frha:fullscreen", !!on),
+  onStop: (cb) => {
+    const h = () => cb();
+    ipcRenderer.on("frha:stop", h);
+    return () => ipcRenderer.removeListener("frha:stop", h);
+  },
+  dryLog: () => ipcRenderer.invoke("frha:dry-log"),
+});

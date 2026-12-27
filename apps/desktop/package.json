@@ -1,0 +1,17 @@
+{
+  "name": "@frha/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Frha AI desktop app: system-wide hands-free cursor control (Electron).",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tests/desktop.e2e.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.2"
+  },
+  "dependencies": {
+    "@nut-tree-fork/nut-js": "4.2.6"
+  }
+}
