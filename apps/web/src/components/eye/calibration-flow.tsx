@@ -14,6 +14,7 @@ import {
   type CalibrationSample,
 } from "@frha/engines/eye-tracking";
 import { Button } from "@/components/ui/button";
+import { CameraErrorNote } from "@/components/camera/camera-error-note";
 import { saveBaseSamples } from "@/lib/engines/calibration-store";
 import { useTracking } from "@/lib/engines/tracking-provider";
 import { cn } from "@/lib/utils";
@@ -213,11 +214,12 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
             <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={quick} onChange={(e) => setQuick(e.target.checked)} />
             Quick 5-point calibration (less accurate)
           </label>
+          <CameraErrorNote className="mt-4 text-left" />
           <div className="mt-6 flex flex-wrap gap-3">
             {t.phase === "running" ? (
               <Button size="lg" onClick={() => setStep("setup")}>Continue</Button>
             ) : (
-              <Button size="lg" onClick={() => void t.start()} loading={t.phase === "starting"}>Start camera</Button>
+              <Button size="lg" onClick={() => void t.start()} loading={t.phase === "starting"}>{t.phase === "error" ? "Try again" : "Start camera"}</Button>
             )}
             {t.calibration && (
               <Button size="lg" variant="secondary" asChild>

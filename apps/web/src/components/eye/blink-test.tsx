@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { BlinkAction, BlinkEmit } from "@frha/engines/blink";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CameraErrorNote } from "@/components/camera/camera-error-note";
 import { useTracking } from "@/lib/engines/tracking-provider";
 import type { BlinkMapping } from "@/lib/engines/input-settings";
 
@@ -133,9 +134,10 @@ export function BlinkTest() {
       <section aria-labelledby="sig" className="rounded-[var(--radius-card)] border border-line bg-surface p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="sig" className="font-display font-semibold text-fg">Live blink signal</h2>
-          {!running && <Button size="sm" onClick={() => void t.start()} loading={t.phase === "starting"}>Start camera</Button>}
+          {!running && <Button size="sm" onClick={() => void t.start()} loading={t.phase === "starting"}>{t.phase === "error" ? "Try again" : "Start camera"}</Button>}
           {running && <Badge tone="success">Blinks per minute: {String(t.blinkStatus?.detail?.blinksPerMinute ?? 0)}</Badge>}
         </div>
+        <CameraErrorNote className="mt-3" />
         <div className="mt-4"><SignalGraph /></div>
         <h3 className="mt-6 text-sm font-semibold text-fg">Detected</h3>
         <ul className="mt-2 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">

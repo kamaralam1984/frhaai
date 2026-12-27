@@ -36,6 +36,7 @@ export abstract class BaseEngine<TConfig extends object, TExtra extends Record<s
     this.setState("initializing");
     try {
       await this.onInit(config);
+      this.initialized = true;
       this.setState("ready");
     } catch (err) {
       this.fail(err);
@@ -43,8 +44,16 @@ export abstract class BaseEngine<TConfig extends object, TExtra extends Record<s
     }
   }
 
+  /** True once onInit has succeeded; lets start() retry after a runtime error. */
+  private initialized = false;
+
   async start(): Promise<void> {
     if (this.state === "running") return;
+    // Recover from an error (e.g. camera timed out) so "Try again" works without a reload.
+    if (this.state === "error") {
+      if (!this.initialized && this.config) await this.init(this.config);
+      else if (this.initialized) this.setState("stopped");
+    }
     if (this.state !== "ready" && this.state !== "stopped" && this.state !== "paused") {
       throw new Error(`[frha] ${this.id}: cannot start from state "${this.state}"`);
     }

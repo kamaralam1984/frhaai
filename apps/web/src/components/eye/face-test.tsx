@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FaceGestureEmit, FaceMapping } from "@frha/engines/face-movement";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CameraErrorNote } from "@/components/camera/camera-error-note";
 import { ACTION_LABELS } from "@/lib/engines/input-settings";
 import { useTracking } from "@/lib/engines/tracking-provider";
 import { cn } from "@/lib/utils";
@@ -76,9 +77,10 @@ export function FaceTest() {
           {running ? (
             <Button size="sm" variant="secondary" onClick={t.recenterFace}>Set current position as neutral</Button>
           ) : (
-            <Button size="sm" onClick={() => void t.start()} loading={t.phase === "starting"}>Start camera</Button>
+            <Button size="sm" onClick={() => void t.start()} loading={t.phase === "starting"}>{t.phase === "error" ? "Try again" : "Start camera"}</Button>
           )}
         </div>
+        <CameraErrorNote className="mt-3" />
         <div className="mt-5 grid gap-4" aria-live="off">
           {pose ? (
             <>

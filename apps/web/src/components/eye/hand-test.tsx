@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { HandFrame, HandGestureEmit, HandMapping } from "@frha/engines/hand-gesture";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { CameraErrorNote } from "@/components/camera/camera-error-note";
 import { ACTION_LABELS } from "@/lib/engines/input-settings";
 import { useTracking } from "@/lib/engines/tracking-provider";
 import { cn } from "@/lib/utils";
@@ -96,13 +97,14 @@ export function HandTest() {
         <div className="p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="live" className="font-display font-semibold text-fg">Live hand</h2>
-            {!running && <Button size="sm" onClick={() => void t.start()} loading={t.phase === "starting"}>Start camera</Button>}
+            {!running && <Button size="sm" onClick={() => void t.start()} loading={t.phase === "starting"}>{t.phase === "error" ? "Try again" : "Start camera"}</Button>}
             {running && h.enabled && (
               <Badge tone={now.hand ? "success" : "neutral"}>
                 {now.hand ? `Hand seen${now.label && now.label !== "None" ? ` · ${now.label.replace("_", " ")} ${Math.round((now.score ?? 0) * 100)}%` : ""}` : "No hand"}
               </Badge>
             )}
           </div>
+          <CameraErrorNote className="mt-3" />
           {t.handStatus?.fps ? <p className="mt-2 text-xs text-muted">Hand tracking: {t.handStatus.fps} fps · {String(t.handStatus.detail?.delegate ?? "")} · {t.handStatus.latencyMs ?? "?"} ms</p> : null}
           <h3 className="mt-5 text-sm font-semibold text-fg">Detected gestures</h3>
           <ol className="mt-2 grid gap-1 text-sm" aria-live="polite">
