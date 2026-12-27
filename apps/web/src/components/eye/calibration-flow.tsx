@@ -1,0 +1,313 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { CheckCircle2, CircleAlert, Loader2, X } from "lucide-react";
+import {
+  evaluate,
+  fitCalibration,
+  fivePointGrid,
+  ninePointGrid,
+  validationPoints,
+  type CalibrationModel,
+  type CalibrationQuality,
+  type CalibrationSample,
+} from "@frha/engines/eye-tracking";
+import { Button } from "@/components/ui/button";
+import { saveBaseSamples } from "@/lib/engines/calibration-store";
+import { useTracking } from "@/lib/engines/tracking-provider";
+import { cn } from "@/lib/utils";
+
+type Step = "intro" | "setup" | "run" | "result" | "failed";
+const SETTLE_MS = 650;
+const COLLECT_MS = 1100;
+
+interface SetupState {
+  face: boolean;
+  centred: boolean;
+  distance: "ok" | "near" | "far";
+  light: "ok" | "dark" | "bright" | "unknown";
+}
+
+function useSetupCheck(active: boolean): SetupState {
+  const t = useTracking();
+  const [s, setS] = useState<SetupState>({ face: false, centred: false, distance: "ok", light: "unknown" });
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const video = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (!active || !t.stream) return;
+    video.current ??= document.createElement("video");
+    const v = video.current;
+    v.muted = true;
+    v.playsInline = true;
+    v.srcObject = t.stream;
+    void v.play().catch(() => {});
+    canvas.current ??= document.createElement("canvas");
+    const c = canvas.current;
+    c.width = 32;
+    c.height = 18;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    let face = false, centred = false, distance: SetupState["distance"] = "ok";
+    const unsub = t.subscribeFrame((f) => {
+      face = f.faceDetected;
+      if (f.faceDetected) {
+        const nose = f.landmarks[1]!;
+        centred = Math.abs(nose.x - 0.5) < 0.17 && Math.abs(nose.y - 0.5) < 0.2;
+        const l = f.landmarks[473]!, r = f.landmarks[468]!;
+        const iod = Math.hypot((l.x - r.x) * f.videoWidth, (l.y - r.y) * f.videoHeight) / f.videoWidth;
+        distance = iod > 0.2 ? "near" : iod < 0.065 ? "far" : "ok";
+      }
+    });
+    const timer = setInterval(() => {
+      let light: SetupState["light"] = "unknown";
+      if (ctx && v.readyState >= 2) {
+        ctx.drawImage(v, 0, 0, 32, 18);
+        const d = ctx.getImageData(0, 0, 32, 18).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += 0.2126 * d[i]! + 0.7152 * d[i + 1]! + 0.0722 * d[i + 2]!;
+        const mean = sum / (d.length / 4);
+        light = mean < 55 ? "dark" : mean > 215 ? "bright" : "ok";
+      }
+      setS({ face, centred, distance, light });
+    }, 400);
+    return () => {
+      unsub();
+      clearInterval(timer);
+    };
+  }, [active, t]);
+
+  return s;
+}
+
+function Check({ ok, label, hint }: { ok: boolean; label: string; hint?: string }) {
+  return (
+    <li className="flex items-start gap-3">
+      {ok ? <CheckCircle2 aria-hidden className="mt-0.5 size-5 text-success" /> : <CircleAlert aria-hidden className="mt-0.5 size-5 text-warning" />}
+      <div>
+        <p className="font-medium text-fg">
+          {label}
+          <span className="sr-only">: {ok ? "OK" : "needs attention"}</span>
+        </p>
+        {!ok && hint && <p className="text-sm text-muted">{hint}</p>}
+      </div>
+    </li>
+  );
+}
+
+export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => void }) {
+  const t = useTracking();
+  const [step, setStep] = useState<Step>("intro");
+  const [quick, setQuick] = useState(false);
+  const [dot, setDot] = useState<{ x: number; y: number; collecting: boolean; index: number; total: number; validating: boolean } | null>(null);
+  const [quality, setQuality] = useState<CalibrationQuality | null>(null);
+  const [model, setModel] = useState<CalibrationModel | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const setup = useSetupCheck(step === "setup");
+  const collecting = useRef<{ target: { x: number; y: number }; buf: CalibrationSample[] } | null>(null);
+  const cancelled = useRef(false);
+
+  useEffect(() => {
+    return t.subscribeFeatures((f) => {
+      const c = collecting.current;
+      if (c) c.buf.push({ target: c.target, features: f });
+    });
+  }, [t]);
+
+  // Emergency stop or camera loss aborts calibration.
+  useEffect(() => {
+    if (step === "run" && t.phase !== "running") {
+      cancelled.current = true;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reacting to camera loss
+      setStep("intro");
+      setDot(null);
+    }
+  }, [t.phase, step]);
+
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  const collectAt = useCallback(async (pts: { x: number; y: number }[], validating: boolean) => {
+    const out: CalibrationSample[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      if (cancelled.current) throw new Error("cancelled");
+      const p = pts[i]!;
+      setDot({ ...p, collecting: false, index: i, total: pts.length, validating });
+      await wait(SETTLE_MS);
+      const c = { target: p, buf: [] as CalibrationSample[] };
+      collecting.current = c;
+      setDot({ ...p, collecting: true, index: i, total: pts.length, validating });
+      await wait(COLLECT_MS);
+      collecting.current = null;
+      out.push(...c.buf);
+    }
+    return out;
+  }, []);
+
+  const run = useCallback(async () => {
+    cancelled.current = false;
+    setStep("run");
+    setFailure(null);
+    const W = window.innerWidth, H = window.innerHeight;
+    try {
+      const calib = await collectAt(quick ? fivePointGrid(W, H) : ninePointGrid(W, H), false);
+      const m = fitCalibration(calib, { width: W, height: H, dpr: window.devicePixelRatio || 1 });
+      const val = await collectAt(validationPoints(W, H), true);
+      const q = evaluate(m, val);
+      m.validation = q;
+      setDot(null);
+      setModel(m);
+      setQuality(q);
+      saveBaseSamples(calib);
+      setStep("result");
+    } catch (err) {
+      setDot(null);
+      if ((err as Error).message === "cancelled") return;
+      setFailure((err as Error).message);
+      setStep("failed");
+    }
+  }, [collectAt, quick]);
+
+  const cancel = () => {
+    cancelled.current = true;
+    collecting.current = null;
+    setDot(null);
+    setStep("intro");
+  };
+
+  const ready = setup.face && setup.centred && setup.distance === "ok" && setup.light !== "dark";
+
+  if (step === "run") {
+    return (
+      <div className="fixed inset-0 z-[80] cursor-none bg-bg" role="dialog" aria-modal="true" aria-label="Eye calibration in progress" data-gaze-ignore>
+        <button type="button" onClick={cancel} className="absolute right-4 top-4 inline-flex items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-sm text-fg">
+          <X aria-hidden className="size-4" /> Cancel (Esc)
+        </button>
+        <p className="absolute inset-x-0 top-6 text-center text-sm text-muted" aria-live="polite">
+          {dot ? `${dot.validating ? "Checking accuracy" : "Calibrating"}: point ${dot.index + 1} of ${dot.total}. Look at the dot.` : "Preparing…"}
+        </p>
+        {dot && (
+          <div className="absolute" style={{ left: dot.x, top: dot.y }}>
+            <span
+              className={cn(
+                "absolute -left-5 -top-5 size-10 rounded-full border-4 transition-all duration-700",
+                dot.validating ? "border-success" : "border-accent",
+                dot.collecting ? "scale-50 opacity-100" : "scale-100 opacity-80",
+              )}
+            />
+            <span className={cn("absolute -left-1.5 -top-1.5 size-3 rounded-full", dot.validating ? "bg-success" : "bg-accent")} />
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-[var(--radius-card)] border border-line bg-surface p-6 shadow-card sm:p-8">
+      {step === "intro" && (
+        <>
+          <h2 className="text-xl font-semibold text-fg">Calibrate eye control</h2>
+          <p className="mt-2 max-w-xl text-muted">
+            Dots will appear one by one. Keep your head still and look at each dot until it shrinks. It takes about {quick ? "10" : "20"} seconds, then 4 extra dots measure the accuracy.
+          </p>
+          <label className="mt-5 flex items-center gap-2 text-sm text-fg">
+            <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={quick} onChange={(e) => setQuick(e.target.checked)} />
+            Quick 5-point calibration (less accurate)
+          </label>
+          <div className="mt-6 flex flex-wrap gap-3">
+            {t.phase === "running" ? (
+              <Button size="lg" onClick={() => setStep("setup")}>Continue</Button>
+            ) : (
+              <Button size="lg" onClick={() => void t.start()} loading={t.phase === "starting"}>Start camera</Button>
+            )}
+            {t.calibration && (
+              <Button size="lg" variant="secondary" asChild>
+                <Link href="/control-studio">Keep current calibration</Link>
+              </Button>
+            )}
+          </div>
+          {t.phase === "error" && <p role="alert" className="mt-4 text-sm text-error-text">{t.error?.message}</p>}
+        </>
+      )}
+
+      {step === "setup" && (
+        <>
+          <h2 className="text-xl font-semibold text-fg">Quick setup check</h2>
+          <p className="mt-2 text-muted">Live checks from your camera. Fix anything marked in orange.</p>
+          <ul className="mt-6 grid gap-4" aria-live="polite">
+            <Check ok={setup.face} label="Face visible" hint="Move into the camera's view." />
+            <Check ok={setup.centred} label="Face centred" hint="Move so your face is in the middle of the camera image." />
+            <Check ok={setup.distance === "ok"} label="Good distance" hint={setup.distance === "near" ? "Move back a little (about an arm's length)." : "Move a little closer to the camera."} />
+            <Check ok={setup.light === "ok"} label="Lighting" hint={setup.light === "dark" ? "It's too dark. Turn on a light in front of you." : setup.light === "bright" ? "Very bright. Avoid a window directly behind or in front of you." : "Checking…"} />
+          </ul>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button size="lg" onClick={() => void run()} disabled={!setup.face}>
+              {ready ? "Start calibration" : "Start anyway"}
+            </Button>
+            <Button size="lg" variant="ghost" onClick={() => setStep("intro")}>Back</Button>
+          </div>
+          {!setup.face && <p className="mt-3 text-sm text-muted">Calibration needs your face in view.</p>}
+        </>
+      )}
+
+      {step === "result" && quality && model && (
+        <>
+          <h2 className="text-xl font-semibold text-fg">Calibration result</h2>
+          <div className="mt-5 grid gap-6 lg:grid-cols-[1fr_1.1fr]">
+            <div>
+              <p className={cn("inline-flex rounded-full px-3 py-1 text-sm font-semibold", quality.rating === "good" ? "bg-success-soft text-success-text" : quality.rating === "fair" ? "bg-warning-soft text-warning-text" : "bg-error-soft text-error-text")}>
+                {quality.rating === "good" ? "Good" : quality.rating === "fair" ? "Fair" : "Poor"} accuracy
+              </p>
+              <dl className="mt-5 grid grid-cols-2 gap-4 text-sm">
+                <div><dt className="text-muted">Average error</dt><dd className="text-lg font-semibold tabular-nums text-fg">{quality.meanErrorPx} px</dd></div>
+                <div><dt className="text-muted">Of screen diagonal</dt><dd className="text-lg font-semibold tabular-nums text-fg">{quality.errorPctDiag}%</dd></div>
+                <div><dt className="text-muted">Points used</dt><dd className="font-semibold tabular-nums text-fg">{model.pointCount}</dd></div>
+                <div><dt className="text-muted">Samples kept</dt><dd className="font-semibold tabular-nums text-fg">{model.sampleCount}</dd></div>
+              </dl>
+              <p className="mt-4 text-sm text-muted">
+                Measured on 4 test points that weren&apos;t used for learning.{" "}
+                {quality.rating === "poor" ? "Try better lighting, keep your head still, and recalibrate." : "Large buttons and snap-to-button will feel accurate."}
+              </p>
+            </div>
+            <figure aria-label="Validation points: target versus estimate" className="relative aspect-video overflow-hidden rounded-lg border border-line bg-surface-2">
+              {quality.points.map((p, i) => {
+                const W = model.screen.width, H = model.screen.height;
+                return (
+                  <svg key={i} className="absolute inset-0 size-full" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden>
+                    <line x1={p.target.x} y1={p.target.y} x2={p.estimate.x} y2={p.estimate.y} stroke="var(--muted)" strokeWidth={W / 400} />
+                    <circle cx={p.target.x} cy={p.target.y} r={W / 120} fill="var(--success)" />
+                    <circle cx={p.estimate.x} cy={p.estimate.y} r={W / 160} fill="var(--accent)" />
+                  </svg>
+                );
+              })}
+              <figcaption className="absolute bottom-2 left-3 text-xs text-muted">● target&nbsp;&nbsp;● estimate</figcaption>
+            </figure>
+          </div>
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Button
+              size="lg"
+              onClick={() => {
+                t.setCalibration(model);
+                onDone?.(model);
+              }}
+            >
+              Save and use
+            </Button>
+            <Button size="lg" variant="secondary" onClick={() => setStep("setup")}>Recalibrate</Button>
+          </div>
+        </>
+      )}
+
+      {step === "failed" && (
+        <>
+          <h2 className="text-xl font-semibold text-fg">Calibration didn&apos;t finish</h2>
+          <p className="mt-2 text-muted">{failure}</p>
+          <Button size="lg" className="mt-6" onClick={() => setStep("setup")}>Try again</Button>
+        </>
+      )}
+
+      {t.phase === "starting" && step === "intro" && (
+        <p className="mt-4 flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" aria-hidden /> Starting camera…</p>
+      )}
+    </div>
+  );
+}

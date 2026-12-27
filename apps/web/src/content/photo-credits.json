@@ -1,0 +1,145 @@
+[
+  {
+    "file": "/images/hero-senior-tablet.jpg",
+    "unsplashId": "hKwZWTEbf7o",
+    "author": "Vitaly Gariev",
+    "authorUrl": "https://unsplash.com/@silverkblack",
+    "photoUrl": "https://unsplash.com/photos/smiling-senior-man-using-a-tablet-computer-at-home-hKwZWTEbf7o",
+    "alt": "Smiling senior man using a tablet computer at home",
+    "width": 3840,
+    "height": 2160,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/wheelchair-computer.jpg",
+    "unsplashId": "hqaeIsK3S2w",
+    "author": "CDC",
+    "authorUrl": "https://unsplash.com/@cdc",
+    "photoUrl": "https://unsplash.com/photos/a-woman-in-a-wheel-chair-working-on-a-computer-hqaeIsK3S2w",
+    "alt": "a woman in a wheel chair working on a computer",
+    "width": 3966,
+    "height": 6000,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/caregiver.jpg",
+    "unsplashId": "dMhB7w99ju8",
+    "author": "Age Cymru",
+    "authorUrl": "https://unsplash.com/@agecymru",
+    "photoUrl": "https://unsplash.com/photos/nurse-smiling-with-elderly-patient-in-room-dMhB7w99ju8",
+    "alt": "Nurse smiling with elderly patient in room",
+    "width": 4961,
+    "height": 3508,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/family-laptop.jpg",
+    "unsplashId": "l66zs2XFqqs",
+    "author": "Vitaly Gariev",
+    "authorUrl": "https://unsplash.com/@silverkblack",
+    "photoUrl": "https://unsplash.com/photos/grandfather-and-grandson-looking-at-laptop-together-l66zs2XFqqs",
+    "alt": "Grandfather and grandson looking at laptop together",
+    "width": 3840,
+    "height": 2160,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/hands-free-work.jpg",
+    "unsplashId": "uxKWqvDCma8",
+    "author": "Vitaly Gariev",
+    "authorUrl": "https://unsplash.com/@silverkblack",
+    "photoUrl": "https://unsplash.com/photos/man-with-headphones-working-on-laptop-at-home-office-uxKWqvDCma8",
+    "alt": "Man with headphones working on laptop at home office",
+    "width": 3840,
+    "height": 2160,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/laptop-at-home.jpg",
+    "unsplashId": "KFqosh9fuDo",
+    "author": "Alexander Grey",
+    "authorUrl": "https://unsplash.com/@sharonmccutcheon",
+    "photoUrl": "https://unsplash.com/photos/woman-in-teal-long-sleeve-shirt-holding-black-laptop-computer-KFqosh9fuDo",
+    "alt": "woman in teal long sleeve shirt holding black laptop computer",
+    "width": 5616,
+    "height": 3744,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/hero-woman-laptop.jpg",
+    "unsplashId": "s7PbPYb5w7k",
+    "author": "Arnab De",
+    "authorUrl": "https://unsplash.com/@arnabdey93",
+    "photoUrl": "https://unsplash.com/photos/a-smiling-woman-sitting-at-a-table-with-a-laptop-s7PbPYb5w7k",
+    "alt": "A smiling woman sitting at a table with a laptop",
+    "width": 2832,
+    "height": 4240,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/method-eye.jpg",
+    "unsplashId": "In4XVKhYaiI",
+    "author": "v2osk",
+    "authorUrl": "https://unsplash.com/@v2osk",
+    "photoUrl": "https://unsplash.com/photos/macro-photography-of-human-eye-In4XVKhYaiI",
+    "alt": "macro photography of human eye",
+    "width": 5920,
+    "height": 3784,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/method-blink.jpg",
+    "unsplashId": "G0oxf0bjrB8",
+    "author": "Fanny Gustafsson",
+    "authorUrl": "https://unsplash.com/@fannygustafsson",
+    "photoUrl": "https://unsplash.com/photos/woman-in-white-scoop-neck-shirt-G0oxf0bjrB8",
+    "alt": "woman in white scoop neck shirt",
+    "width": 4000,
+    "height": 5000,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/method-face.jpg",
+    "unsplashId": "c1ymGKSQQRU",
+    "author": "Kate Bezzubets",
+    "authorUrl": "https://unsplash.com/@k8_bzz",
+    "photoUrl": "https://unsplash.com/photos/a-man-with-glasses-is-looking-away-from-the-camera-c1ymGKSQQRU",
+    "alt": "a man with glasses is looking away from the camera",
+    "width": 3264,
+    "height": 4928,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/method-hand.jpg",
+    "unsplashId": "-AQ-P_R25aI",
+    "author": "Usman Yousaf",
+    "authorUrl": "https://unsplash.com/@usmanyousaf",
+    "photoUrl": "https://unsplash.com/photos/man-in-gray-crew-neck-shirt-making-thumbs-up--AQ-P_R25aI",
+    "alt": "man in gray crew neck shirt making thumbs up",
+    "width": 5016,
+    "height": 3157,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/method-voice.jpg",
+    "unsplashId": "f7z1w-_7Ds0",
+    "author": "Douglas Fehr",
+    "authorUrl": "https://unsplash.com/@roninfehr",
+    "photoUrl": "https://unsplash.com/photos/woman-in-black-long-sleeve-shirt-wearing-black-framed-eyeglasses-sitting-on-chair-in-front-of-while-f7z1w-_7Ds0",
+    "alt": "woman in black long sleeve shirt wearing black framed eyeglasses sitting on chair in front of while",
+    "width": 3312,
+    "height": 4824,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  },
+  {
+    "file": "/images/elder-portrait.jpg",
+    "unsplashId": "bgkDwtJ8ceg",
+    "author": "Lens Fables",
+    "authorUrl": "https://unsplash.com/@lensfables",
+    "photoUrl": "https://unsplash.com/photos/man-with-long-white-beard-and-curly-hair-smiling-bgkDwtJ8ceg",
+    "alt": "Man with long white beard and curly hair smiling",
+    "width": 3191,
+    "height": 4096,
+    "license": "Unsplash License (https://unsplash.com/license)"
+  }
+]

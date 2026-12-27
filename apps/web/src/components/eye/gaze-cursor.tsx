@@ -1,0 +1,110 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { DwellSelector, TargetIndex, activate, findSnapTarget } from "@frha/engines/actions";
+import { useTracking } from "@/lib/engines/tracking-provider";
+import { recordConfirmed } from "@/lib/engines/calibration-store";
+
+/**
+ * Gaze pointer for the whole app shell. Snaps to nearby controls, fills a ring while you
+ * dwell, then clicks. Reading-safe: brief glances don't click, and the same control can't
+ * be re-clicked until you look away.
+ */
+export function GazeCursor() {
+  const t = useTracking();
+  const dotRef = useRef<HTMLDivElement>(null);
+  const ringRef = useRef<SVGCircleElement>(null);
+  const highlighted = useRef<HTMLElement | null>(null);
+  const { eyeControl, settings, subscribeGaze, calibration, setCalibration, lastFeatures } = t;
+
+  useEffect(() => {
+    if (!eyeControl) return;
+    const index = new TargetIndex(400);
+    const dwell = new DwellSelector({ dwellMs: settings.dwellMs, requireLeave: true, cooldownMs: 600, graceMs: 220 });
+    const invalidate = () => index.invalidate();
+    window.addEventListener("scroll", invalidate, { passive: true, capture: true });
+    window.addEventListener("resize", invalidate);
+    const mo = new MutationObserver(invalidate);
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "disabled"] });
+
+    let target = { x: innerWidth / 2, y: innerHeight / 2 };
+    let shown = { ...target };
+    let raf = 0;
+    let lowConfidence = false;
+    const C = 2 * Math.PI * 16;
+
+    const setHighlight = (el: HTMLElement | null) => {
+      if (highlighted.current === el) return;
+      highlighted.current?.removeAttribute("data-gaze-hover");
+      el?.setAttribute("data-gaze-hover", "");
+      highlighted.current = el;
+    };
+
+    const unsub = subscribeGaze((g) => {
+      const now = performance.now();
+      lowConfidence = g.confidence < 0.35;
+      const snap = lowConfidence ? null : findSnapTarget(index, g.x, g.y, { radius: settings.snapRadius }, now);
+      target = snap ? { x: snap.x, y: snap.y } : { x: g.x, y: g.y };
+      setHighlight(snap?.el ?? null);
+      const st = dwell.update(snap?.el ?? null, now);
+      if (ringRef.current) ringRef.current.style.strokeDashoffset = String(C * (1 - st.progress));
+      if (st.selected) {
+        activate(st.selected);
+        const r = st.selected.getBoundingClientRect();
+        if (calibration && lastFeatures.current) {
+          const refit = recordConfirmed({ target: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, features: lastFeatures.current }, calibration);
+          if (refit) setCalibration(refit);
+        }
+      }
+    });
+
+    const loop = () => {
+      shown = { x: shown.x + (target.x - shown.x) * 0.35, y: shown.y + (target.y - shown.y) * 0.35 };
+      if (dotRef.current) {
+        dotRef.current.style.transform = `translate3d(${shown.x}px, ${shown.y}px, 0)`;
+        dotRef.current.dataset.low = lowConfidence ? "true" : "false";
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+
+    return () => {
+      unsub();
+      cancelAnimationFrame(raf);
+      mo.disconnect();
+      window.removeEventListener("scroll", invalidate, { capture: true });
+      window.removeEventListener("resize", invalidate);
+      setHighlight(null);
+    };
+  }, [eyeControl, settings.dwellMs, settings.snapRadius, subscribeGaze, calibration, setCalibration, lastFeatures]);
+
+  if (!eyeControl) return null;
+  const s = settings.cursorSize;
+  return (
+    <div
+      ref={dotRef}
+      aria-hidden
+      data-gaze-ignore
+      className="pointer-events-none fixed left-0 top-0 z-[90] transition-opacity data-[low=true]:opacity-40"
+      style={{ width: s, height: s, marginLeft: -s / 2, marginTop: -s / 2 }}
+    >
+      <svg viewBox="0 0 40 40" className="size-full drop-shadow-[0_1px_3px_rgba(0,0,0,0.35)]">
+        <circle cx="20" cy="20" r="16" fill="rgba(23,105,170,0.18)" stroke="white" strokeWidth="2.5" />
+        <circle
+          ref={ringRef}
+          cx="20"
+          cy="20"
+          r="16"
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeDasharray={2 * Math.PI * 16}
+          strokeDashoffset={2 * Math.PI * 16}
+          transform="rotate(-90 20 20)"
+        />
+        <circle cx="20" cy="20" r="3.5" fill="var(--accent)" stroke="white" strokeWidth="1.5" />
+      </svg>
+    </div>
+  );
+}
