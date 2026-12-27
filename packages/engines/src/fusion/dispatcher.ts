@@ -30,7 +30,14 @@ export const defaultDispatcherConfig: DispatcherConfig = {
   minConfidence: { keyboard: 0, touch: 0, voice: 0.5, hand: 0.6, face: 0.5, blink: 0.5, eye: 0.35 },
   enabledSources: { keyboard: true, touch: true, voice: true, hand: true, face: true, blink: true, eye: true },
   cooldownMs: 600,
-  actionCooldownMs: { "scroll-down": 400, "scroll-up": 400, click: 500 },
+  actionCooldownMs: {
+    "scroll-down": 400,
+    "scroll-up": 400,
+    click: 500,
+    // A second like within this window would un-like; keep reactions and media toggles calm.
+    like: 1500, love: 1500, "react-laugh": 1500, "react-wow": 1500, "react-sad": 1500, "react-angry": 1500, "react-care": 1500, clap: 1200, fire: 1200, save: 1500,
+    "play-pause": 900, mute: 900, fullscreen: 1200, "next-item": 800, "previous-item": 800, "volume-up": 250, "volume-down": 250,
+  },
   conflictWindowMs: 250,
   dangerous: ["sos"],
   priority: { keyboard: 100, touch: 90, voice: 80, hand: 60, face: 50, blink: 40, eye: 30 },
@@ -40,6 +47,8 @@ export const defaultDispatcherConfig: DispatcherConfig = {
 const OPPOSITES: [string, string][] = [
   ["scroll-up", "scroll-down"],
   ["back", "forward"],
+  ["next-item", "previous-item"],
+  ["volume-up", "volume-down"],
   ["start-tracking", "stop"],
 ];
 

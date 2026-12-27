@@ -11,7 +11,44 @@ export interface ExtSettings {
   blocklist: string[];
   /** hostnames the user switched off */
   disabledSites: string[];
+  /** "blink:wink-right" → "love", "head:smile" → "none"… Actions adapt to each site. */
+  gestureActions: Record<string, string>;
 }
+
+export const BLINK_GESTURES = ["long-blink", "double-blink", "wink-left", "wink-right", "very-long-closure"] as const;
+export const HEAD_GESTURES = ["head-up", "head-down", "head-left", "head-right", "tilt-left", "tilt-right", "mouth-open", "smile"] as const;
+
+export const GESTURE_NAMES: Record<string, string> = {
+  "long-blink": "Long blink",
+  "double-blink": "Double blink",
+  "wink-left": "Left-eye wink",
+  "wink-right": "Right-eye wink",
+  "very-long-closure": "Eyes closed 2 s",
+  "head-up": "Nod up",
+  "head-down": "Nod down",
+  "head-left": "Turn head left",
+  "head-right": "Turn head right",
+  "tilt-left": "Tilt head left",
+  "tilt-right": "Tilt head right",
+  "mouth-open": "Open mouth",
+  smile: "Smile",
+};
+
+export const defaultGestureActions: Record<string, string> = {
+  "blink:long-blink": "click",
+  "blink:double-blink": "none",
+  "blink:wink-left": "play-pause",
+  "blink:wink-right": "love",
+  "blink:very-long-closure": "pause-tracking",
+  "head:head-up": "none",
+  "head:head-down": "none",
+  "head:head-left": "none",
+  "head:head-right": "none",
+  "head:tilt-left": "none",
+  "head:tilt-right": "none",
+  "head:mouth-open": "none",
+  "head:smile": "none",
+};
 
 export const defaultSettings: ExtSettings = {
   dwellMs: 1000,
@@ -22,6 +59,7 @@ export const defaultSettings: ExtSettings = {
   cursorSize: 36,
   blocklist: ["netbanking", "onlinesbi", "hdfcbank", "icicibank", "paypal.com", "paytm.com/payment", "accounts.google.com", "/login", "/signin", "/checkout"],
   disabledSites: [],
+  gestureActions: defaultGestureActions,
 };
 
 export type RunState = "off" | "starting" | "running" | "error";
@@ -47,15 +85,16 @@ export type Msg =
   | { type: "offscreen:settings"; settings: ExtSettings }
   | { type: "offscreen:status"; status: Partial<ExtStatus> }
   | { type: "offscreen:gaze"; x: number; y: number; confidence: number; screenW: number; screenH: number }
-  | { type: "offscreen:blink"; gesture: string }
+  | { type: "offscreen:gesture"; source: "blink" | "head"; gesture: string }
   | { type: "content:gaze"; x: number; y: number; confidence: number; screenW: number; screenH: number; settings: ExtSettings }
-  | { type: "content:blink"; gesture: string }
+  | { type: "content:gesture"; source: "blink" | "head"; gesture: string }
   | { type: "content:hide" }
   | { type: "calibration:saved" };
 
 export async function getSettings(): Promise<ExtSettings> {
   const r = await chrome.storage.local.get("settings");
-  return { ...defaultSettings, ...(r.settings as Partial<ExtSettings> | undefined) };
+  const saved = r.settings as Partial<ExtSettings> | undefined;
+  return { ...defaultSettings, ...saved, gestureActions: { ...defaultGestureActions, ...saved?.gestureActions } };
 }
 
 export async function saveSettings(s: ExtSettings) {

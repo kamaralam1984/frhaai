@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { CameraErrorNote } from "@/components/camera/camera-error-note";
 import { ACTION_LABELS } from "@/lib/engines/input-settings";
 import { useTracking } from "@/lib/engines/tracking-provider";
+import { ActionOptions } from "@/components/settings/action-options";
 import { cn } from "@/lib/utils";
 
 const labels: Record<string, string> = {
@@ -22,7 +23,6 @@ const labels: Record<string, string> = {
   "face-found": "Face found",
 };
 
-const actions = ["none", "click", "back", "forward", "scroll-down", "scroll-up", "pause-tracking"] as const;
 
 function Meter({ label, value, limit }: { label: string; value: number; limit: number }) {
   const pct = Math.max(-1, Math.min(1, value / (limit * 2)));
@@ -133,9 +133,9 @@ export function FaceTest() {
                 disabled={!c.enabled[g]}
                 className="h-9 w-full min-w-0 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2 text-fg disabled:opacity-50"
                 value={f.mapping[g]}
-                onChange={(e) => set((p) => ({ ...p, mapping: { ...p.mapping, [g]: e.target.value as (typeof actions)[number] } }))}
+                onChange={(e) => set((p) => ({ ...p, mapping: { ...p.mapping, [g]: e.target.value as never } }))}
               >
-                {actions.map((a) => <option key={a} value={a}>{ACTION_LABELS[a]}</option>)}
+                <ActionOptions source="face" />
               </select>
             </li>
           ))}

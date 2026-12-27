@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { CameraErrorNote } from "@/components/camera/camera-error-note";
 import { ACTION_LABELS } from "@/lib/engines/input-settings";
 import { useTracking } from "@/lib/engines/tracking-provider";
+import { ActionOptions } from "@/components/settings/action-options";
 import { cn } from "@/lib/utils";
 
 const labels: Record<keyof HandMapping, string> = {
@@ -21,7 +22,6 @@ const labels: Record<keyof HandMapping, string> = {
   "swipe-right": "👉 Swipe right",
 };
 
-const actions = ["none", "click", "back", "forward", "scroll-down", "scroll-up", "pause-tracking", "stop"] as const;
 const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
 
 export function HandTest() {
@@ -133,8 +133,8 @@ export function HandTest() {
             <li key={g} className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1.3fr)] items-center gap-3 text-sm">
               <input type="checkbox" aria-label={`Enable ${labels[g]}`} className="size-4 accent-[var(--accent)]" checked={h.config.enabled[g]} onChange={(e) => set((p) => ({ ...p, config: { ...p.config, enabled: { ...p.config.enabled, [g]: e.target.checked } } }))} />
               <span className={cn("font-medium", h.config.enabled[g] ? "text-fg" : "text-muted")}>{labels[g]}</span>
-              <select aria-label={`Action for ${labels[g]}`} disabled={!h.config.enabled[g]} className="h-9 w-full min-w-0 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2 text-fg disabled:opacity-50" value={h.mapping[g]} onChange={(e) => set((p) => ({ ...p, mapping: { ...p.mapping, [g]: e.target.value as (typeof actions)[number] } }))}>
-                {actions.map((a) => <option key={a} value={a}>{ACTION_LABELS[a]}</option>)}
+              <select aria-label={`Action for ${labels[g]}`} disabled={!h.config.enabled[g]} className="h-9 w-full min-w-0 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2 text-fg disabled:opacity-50" value={h.mapping[g]} onChange={(e) => set((p) => ({ ...p, mapping: { ...p.mapping, [g]: e.target.value as never } }))}>
+                <ActionOptions source="hand" />
               </select>
             </li>
           ))}

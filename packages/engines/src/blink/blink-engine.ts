@@ -3,7 +3,9 @@ import type { FaceEngine, FaceFrame } from "../face/face-engine";
 import { headPose } from "../eye-tracking/features";
 import { BlinkDetector, defaultBlinkConfig, type BlinkConfig, type BlinkEmit, type BlinkGesture } from "./blink-detector";
 
-export type BlinkAction = "none" | "click" | "back" | "scroll-down" | "scroll-up" | "pause-tracking" | "sos";
+import type { SmartAction } from "../actions/smart-actions";
+
+export type BlinkAction = "none" | "click" | "back" | "forward" | "scroll-down" | "scroll-up" | "pause-tracking" | "sos" | SmartAction;
 
 export interface BlinkEngineConfig {
   face: FaceEngine;

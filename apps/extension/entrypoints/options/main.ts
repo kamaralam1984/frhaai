@@ -1,10 +1,71 @@
 import "../../src/ui.css";
-import { defaultSettings, getSettings, saveSettings } from "../../src/messages";
+import { MEDIA_ACTIONS, REACTION_ACTIONS, SMART_ACTION_LABELS } from "@frha/engines/actions";
+import { BLINK_GESTURES, GESTURE_NAMES, HEAD_GESTURES, defaultGestureActions, defaultSettings, getSettings, saveSettings } from "../../src/messages";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+const BASIC: Record<string, string> = {
+  none: "Do nothing",
+  click: "Click / select",
+  back: "Go back",
+  forward: "Go forward",
+  "scroll-down": "Scroll down",
+  "scroll-up": "Scroll up",
+  top: SMART_ACTION_LABELS.top,
+  close: SMART_ACTION_LABELS.close,
+  "pause-tracking": "Pause / resume",
+};
+const GROUPS: [string, string[]][] = [
+  ["Basic", ["none", "click", "back", "forward", "scroll-down", "scroll-up", "top", "close", "pause-tracking"]],
+  ["Video & music", [...MEDIA_ACTIONS]],
+  ["Reactions (works per app)", [...REACTION_ACTIONS]],
+];
+const label = (a: string) => BASIC[a] ?? SMART_ACTION_LABELS[a as keyof typeof SMART_ACTION_LABELS] ?? a;
+
+function renderMap(boxId: string, source: "blink" | "head", gestures: readonly string[], map: Record<string, string>) {
+  const box = $(boxId);
+  box.innerHTML = "";
+  for (const g of gestures) {
+    const key = `${source}:${g}`;
+    const row = document.createElement("label");
+    row.className = "row";
+    row.style.gap = "12px";
+    const name = document.createElement("span");
+    name.textContent = GESTURE_NAMES[g] ?? g;
+    const sel = document.createElement("select");
+    sel.style.cssText = "min-height:36px;max-width:60%;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:0 8px";
+    for (const [glabel, acts] of GROUPS) {
+      const og = document.createElement("optgroup");
+      og.label = glabel;
+      for (const a of acts) {
+        const o = document.createElement("option");
+        o.value = a;
+        o.textContent = label(a);
+        og.append(o);
+      }
+      sel.append(og);
+    }
+    sel.value = map[key] ?? "none";
+    sel.onchange = async () => {
+      const cur = await getSettings();
+      await saveSettings({ ...cur, gestureActions: { ...cur.gestureActions, [key]: sel.value } });
+      $("map-saved").textContent = `Saved: ${GESTURE_NAMES[g]} → ${label(sel.value)}`;
+    };
+    row.append(name, sel);
+    box.append(row);
+  }
+}
+
+$("map-reset").onclick = async () => {
+  await saveSettings({ ...(await getSettings()), gestureActions: defaultGestureActions });
+  $("map-saved").textContent = "Gestures reset";
+  void load();
+};
+
 async function load() {
   const s = await getSettings();
+  renderMap("blink-map", "blink", BLINK_GESTURES, s.gestureActions);
+  renderMap("head-map", "head", HEAD_GESTURES, s.gestureActions);
   $<HTMLTextAreaElement>("blocklist").value = s.blocklist.join("\n");
   const ul = $("disabled");
   ul.innerHTML = "";

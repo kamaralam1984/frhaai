@@ -2,6 +2,7 @@ import { BlinkEngine } from "@frha/engines/blink";
 import { CameraEngine } from "@frha/engines/camera";
 import { EyeTrackingEngine } from "@frha/engines/eye-tracking";
 import { FaceEngine } from "@frha/engines/face";
+import { FaceMovementEngine } from "@frha/engines/face-movement";
 import type { Msg } from "../../src/messages";
 
 /**
@@ -17,6 +18,7 @@ let camera: CameraEngine | null = null;
 let face: FaceEngine | null = null;
 let eye: EyeTrackingEngine | null = null;
 let blink: BlinkEngine | null = null;
+let head: FaceMovementEngine | null = null;
 let lastSent = 0;
 const ticker = new Worker(chrome.runtime.getURL("/tick-worker.js"));
 ticker.onmessage = () => face?.step();
@@ -75,11 +77,24 @@ async function start(msg: Extract<Msg, { type: "offscreen:start" }>) {
     blink ??= new BlinkEngine();
     if (blink.getStatus().state === "idle") {
       blink.onGesture((g) => {
-        if (g.gesture !== "natural-blink") send({ type: "offscreen:blink", gesture: g.gesture });
+        if (g.gesture !== "natural-blink") send({ type: "offscreen:gesture", source: "blink", gesture: g.gesture });
       });
       await blink.init({ face });
     }
     await blink.start();
+
+    // Head & face gestures (nod, turn, smile…) — only forwarded; the page decides what they do.
+    head ??= new FaceMovementEngine();
+    if (head.getStatus().state === "idle") {
+      head.onGesture((g) => {
+        if (g.gesture !== "face-lost" && g.gesture !== "face-found") send({ type: "offscreen:gesture", source: "head", gesture: g.gesture });
+      });
+      await head.init({
+        face,
+        detector: { enabled: { "head-up": true, "head-down": true, "head-left": true, "head-right": true, "tilt-left": true, "tilt-right": true, "mouth-open": true, smile: true } },
+      });
+    }
+    await head.start();
     send({ type: "offscreen:status", status: { state: "running", error: undefined } });
   } catch (err) {
     const e = err as { code?: string; message?: string };
@@ -90,6 +105,7 @@ async function start(msg: Extract<Msg, { type: "offscreen:start" }>) {
 
 async function stop() {
   ticker.postMessage("stop");
+  await head?.stop();
   await blink?.stop();
   await eye?.stop();
   await face?.stop();

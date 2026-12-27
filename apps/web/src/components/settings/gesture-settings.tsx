@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ACTION_LABELS, activeBindings, defaultInputSettings, findConflicts, type InputSettings } from "@/lib/engines/input-settings";
+import { activeBindings, defaultInputSettings, findConflicts, type InputSettings } from "@/lib/engines/input-settings";
 import { useTracking } from "@/lib/engines/tracking-provider";
+import { ActionOptions } from "@/components/settings/action-options";
+import { SiteGuide } from "@/components/settings/site-guide";
 
 const sourceInfo = {
   blink: { title: "Blink", href: "/blink-test" },
@@ -37,11 +39,6 @@ const gestureNames: Record<string, string> = {
   "swipe-right": "Swipe right",
 };
 
-const allowed: Record<keyof typeof sourceInfo, string[]> = {
-  blink: ["none", "click", "back", "scroll-down", "scroll-up", "pause-tracking", "sos"],
-  face: ["none", "click", "back", "forward", "scroll-down", "scroll-up", "pause-tracking"],
-  hand: ["none", "click", "back", "forward", "scroll-down", "scroll-up", "pause-tracking", "stop"],
-};
 
 export function GestureSettings() {
   const t = useTracking();
@@ -90,7 +87,7 @@ export function GestureSettings() {
                   <li key={g} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] items-center gap-2 text-sm">
                     <label htmlFor={`${src}-${g}`} className={conf.enabled ? "text-fg" : "text-muted"}>{gestureNames[g] ?? g}</label>
                     <select id={`${src}-${g}`} disabled={!conf.enabled} className="h-9 w-full min-w-0 rounded-[var(--radius-control)] border border-line-strong bg-surface px-2 text-fg disabled:opacity-50" value={a as string} onChange={(e) => setMapping(src, g, e.target.value)}>
-                      {allowed[src].map((x) => <option key={x} value={x}>{ACTION_LABELS[x]}</option>)}
+                      <ActionOptions source={src} />
                     </select>
                   </li>
                 ))}
@@ -100,6 +97,8 @@ export function GestureSettings() {
           );
         })}
       </div>
+
+      <SiteGuide />
 
       <section aria-labelledby="safety" className="rounded-[var(--radius-card)] border border-line bg-surface p-5">
         <h2 id="safety" className="font-display font-semibold text-fg">Safety and comfort</h2>

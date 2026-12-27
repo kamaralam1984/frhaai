@@ -3,7 +3,9 @@ import type { FaceEngine, FaceFrame } from "../face/face-engine";
 import { headPose } from "../eye-tracking/features";
 import { FaceGestureDetector, defaultFaceGestureConfig, type FaceGesture, type FaceGestureConfig, type FaceGestureEmit, type FaceSample } from "./face-gesture-detector";
 
-export type FaceAction = "none" | "click" | "back" | "forward" | "scroll-down" | "scroll-up" | "pause-tracking";
+import type { SmartAction } from "../actions/smart-actions";
+
+export type FaceAction = "none" | "click" | "back" | "forward" | "scroll-down" | "scroll-up" | "pause-tracking" | SmartAction;
 
 export type FaceMapping = Record<Exclude<FaceGesture, "face-lost" | "face-found">, FaceAction>;
 

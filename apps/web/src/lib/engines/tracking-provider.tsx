@@ -12,6 +12,7 @@ import { ActionDispatcher, type LogEntry } from "@frha/engines/fusion";
 import { HandGestureEngine, type HandFrame, type HandGestureEmit } from "@frha/engines/hand-gesture";
 import { VoiceEngine, VoskProvider, WebSpeechProvider, type SpeechProvider, type VoiceCommand, type VoiceTranscript } from "@frha/engines/voice";
 import { runAction, type AppAction } from "@/lib/engines/action-runner";
+import { isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
 import { defaultInputSettings, loadInputSettings, saveInputSettings, type InputSettings } from "@/lib/engines/input-settings";
 import { startSosAlarm, stopSosAlarm } from "@/lib/engines/sos";
 import { speak } from "@/lib/speech";
@@ -276,6 +277,17 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
       }
       if (action === "help") return announce("Try: scroll down, go back, click, open keyboard, stop. नीचे, वापस, रुको.");
       const label = { voice: "Voice", blink: "Blink", face: "Head", hand: "Hand", eye: "Eyes", keyboard: "Key", touch: "Touch" }[e.source];
+      if (isSmartAction(action)) {
+        // Reactions and media act on the page (per site) and show an on-screen effect.
+        void runSmartAction(action).then((r) => {
+          if (r.emoji) {
+            const p = document.querySelector<HTMLElement>("[data-gaze-hover]")?.getBoundingClientRect();
+            showReactionBurst(r.emoji, p ? { x: p.left + p.width / 2, y: p.top + p.height / 2 } : {});
+          }
+          announce(`${label}: ${r.message}`);
+        });
+        return;
+      }
       const text = runAction(action as AppAction, {
         pauseTracking: () => setPausedState(true),
         stopAll: emergencyStop,

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CameraErrorNote } from "@/components/camera/camera-error-note";
 import { useTracking } from "@/lib/engines/tracking-provider";
+import { ActionOptions } from "@/components/settings/action-options";
 import type { BlinkMapping } from "@/lib/engines/input-settings";
 
 const gestureLabel: Record<string, string> = {
@@ -17,15 +18,6 @@ const gestureLabel: Record<string, string> = {
   "wink-right": "Right-eye wink",
 };
 
-const actionLabel: Record<BlinkAction, string> = {
-  none: "Do nothing",
-  click: "Click / select",
-  back: "Go back",
-  "scroll-down": "Scroll down",
-  "scroll-up": "Scroll up",
-  "pause-tracking": "Pause eye control",
-  sos: "Emergency alert (asks to confirm)",
-};
 
 /** Live closure signal graph drawn from real blendshape values. */
 function SignalGraph() {
@@ -191,9 +183,7 @@ export function BlinkTest() {
                 value={blink.mapping[g]}
                 onChange={(e) => setBlink({ mapping: { [g]: e.target.value as BlinkAction } })}
               >
-                {(Object.keys(actionLabel) as BlinkAction[]).map((a) => (
-                  <option key={a} value={a}>{actionLabel[a]}</option>
-                ))}
+                <ActionOptions source="blink" />
               </select>
             </label>
           ))}

@@ -2,7 +2,9 @@ import type { GestureRecognizer, GestureRecognizerResult } from "@mediapipe/task
 import { BaseEngine, RateMeter, eventId, type EngineError } from "../core";
 import { HandGestureDetector, defaultHandGestureConfig, type HandGesture, type HandGestureConfig, type HandGestureEmit } from "./hand-gesture-detector";
 
-export type HandAction = "none" | "click" | "back" | "forward" | "scroll-down" | "scroll-up" | "pause-tracking" | "stop";
+import type { SmartAction } from "../actions/smart-actions";
+
+export type HandAction = "none" | "click" | "back" | "forward" | "scroll-down" | "scroll-up" | "pause-tracking" | "stop" | SmartAction;
 
 export type HandMapping = Record<HandGesture, HandAction>;
 

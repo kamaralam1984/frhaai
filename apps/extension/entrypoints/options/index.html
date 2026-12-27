@@ -5,6 +5,15 @@
     <div class="stack">
       <h1>Frha AI — extension settings</h1>
       <section class="card stack">
+        <h2 style="margin:0;font-size:15px">Gestures → actions</h2>
+        <p class="muted" style="margin:0">Each action does the right thing on the site you're on: ❤️ Love likes an Instagram post, reacts “Love” on Facebook, and likes a YouTube video. If a site has no such reaction, it's shown on screen only.</p>
+        <h3 style="margin:8px 0 0;font-size:13px">Blinks</h3>
+        <div id="blink-map" class="stack"></div>
+        <h3 style="margin:8px 0 0;font-size:13px">Head &amp; face</h3>
+        <div id="head-map" class="stack"></div>
+        <div class="row"><span class="muted" id="map-saved" role="status"></span><button id="map-reset">Reset to defaults</button></div>
+      </section>
+      <section class="card stack">
         <h2 style="margin:0;font-size:15px">Never act on these pages</h2>
         <p class="muted" style="margin:0">One per line. If a page address contains any of these, the pointer is hidden and nothing is clicked. Banking, payments and sign-in pages are included by default.</p>
         <textarea id="blocklist" rows="10" style="font:13px ui-monospace,monospace;padding:8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text)"></textarea>

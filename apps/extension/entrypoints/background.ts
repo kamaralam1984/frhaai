@@ -96,8 +96,8 @@ export default defineBackground(() => {
         ).catch(() => {});
         return false;
       }
-      case "offscreen:blink":
-        if (activeTabId !== null) void chrome.tabs.sendMessage(activeTabId, { type: "content:blink", gesture: msg.gesture } satisfies Msg).catch(() => {});
+      case "offscreen:gesture":
+        if (activeTabId !== null) void chrome.tabs.sendMessage(activeTabId, { type: "content:gesture", source: msg.source, gesture: msg.gesture } satisfies Msg).catch(() => {});
         return false;
       case "calibration:saved":
         void getModel().then((m) => setStatus({ calibrated: !!m, quality: m?.validation?.rating }));

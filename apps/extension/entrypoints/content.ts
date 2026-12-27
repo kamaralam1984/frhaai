@@ -1,6 +1,6 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
-import { DwellSelector, TargetIndex, activate, findSnapTarget } from "@frha/engines/actions";
-import { isBlocked, type ExtSettings, type Msg } from "../src/messages";
+import { DwellSelector, TargetIndex, activate, findSnapTarget, isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
+import { getSettings, isBlocked, isRestricted, type ExtSettings, type Msg } from "../src/messages";
 
 /**
  * Runs on every page: draws the gaze pointer, snaps to controls, dwell/blink clicks,
@@ -173,17 +173,87 @@ export default defineContentScript({
       }
     }
 
+    // ---------- gestures → actions (adapt to the site) ----------
+    let fxHost: HTMLDivElement | null = null;
+    let fxRoot: ShadowRoot | null = null;
+    let toastTimer = 0;
+    const lastAction = new Map<string, number>();
+
+    function fx() {
+      if (!fxHost || !fxHost.isConnected) {
+        fxHost = document.createElement("div");
+        fxHost.setAttribute("data-gaze-ignore", "");
+        fxHost.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;";
+        fxRoot = fxHost.attachShadow({ mode: "closed" });
+        fxRoot.innerHTML = `<style>.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);opacity:0;transition:all .25s ease;background:rgba(17,24,39,.92);color:#fff;font:600 15px system-ui;padding:10px 16px;border-radius:999px;box-shadow:0 10px 30px rgba(0,0,0,.3);white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}.toast b{color:#7cc4ff;margin-right:6px}</style><div class="toast" role="status"></div>`;
+        document.documentElement.append(fxHost);
+      }
+      return fxRoot!;
+    }
+
+    function toast(text: string) {
+      const el = fx().querySelector<HTMLDivElement>(".toast");
+      if (!el) return;
+      el.innerHTML = "";
+      const b = document.createElement("b");
+      b.textContent = "Frha AI";
+      el.append(b, document.createTextNode(text));
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => el.classList.remove("show"), 1800);
+    }
+
+    const COOLDOWN: Record<string, number> = { "volume-up": 250, "volume-down": 250 };
+
+    async function onGesture(source: "blink" | "head", gesture: string) {
+      const s = await getSettings();
+      if (isRestricted(location.href) || isBlocked(location.href, s)) return;
+      const action = s.gestureActions[`${source}:${gesture}`] ?? "none";
+      if (action === "none") return;
+      if (paused && action !== "pause-tracking") return;
+      const now = performance.now();
+      if (now - (lastAction.get(action) ?? 0) < (COOLDOWN[action] ?? 1200)) return; // a 2nd like would un-like
+      lastAction.set(action, now);
+
+      if (confirmBox && !confirmBox.hidden) {
+        if (action === "click") resolve(true);
+        return;
+      }
+      switch (action) {
+        case "click":
+          if (source === "blink" && gesture === "long-blink" && s.blinkClick === false) return;
+          if (highlighted) select(highlighted);
+          return;
+        case "back":
+          history.back();
+          return toast("⬅ Back");
+        case "forward":
+          history.forward();
+          return toast("➡ Forward");
+        case "scroll-down":
+          window.scrollBy({ top: Math.round(innerHeight * 0.6), behavior: "smooth" });
+          return;
+        case "scroll-up":
+          window.scrollBy({ top: -Math.round(innerHeight * 0.6), behavior: "smooth" });
+          return;
+        case "pause-tracking":
+          paused = !paused;
+          if (corner) corner.textContent = paused ? "RESUME" : "REST";
+          return toast(paused ? "⏸ Paused — do it again to resume" : "▶ Resumed");
+      }
+      if (!isSmartAction(action)) return;
+      const r = await runSmartAction(action);
+      if (r.emoji) {
+        const at = highlighted?.getBoundingClientRect();
+        showReactionBurst(r.emoji, { root: fx(), ...(at ? { x: at.left + at.width / 2, y: at.top + at.height / 2 } : {}) });
+      }
+      toast(r.message);
+    }
+
     chrome.runtime.onMessage.addListener((msg: Msg) => {
       if (msg.type === "content:gaze") onGaze(msg);
       if (msg.type === "content:hide") hide();
-      if (msg.type === "content:blink" && msg.gesture === "long-blink" && !paused) {
-        void chrome.storage.local.get("settings").then((r) => {
-          const s = r.settings as Partial<ExtSettings> | undefined;
-          if (s?.blinkClick === false) return;
-          if (confirmBox && !confirmBox.hidden) return resolve(true);
-          if (highlighted) select(highlighted);
-        });
-      }
+      if (msg.type === "content:gesture") void onGesture(msg.source, msg.gesture);
     });
 
     addEventListener("keydown", (e) => {
