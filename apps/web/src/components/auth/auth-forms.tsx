@@ -33,7 +33,13 @@ function GuestNote() {
 }
 
 const friendly = (m?: string) =>
-  !m ? "Something went wrong. Please try again." : /not configured/i.test(m) ? "Accounts aren't available on this server yet. Everything else works as a guest." : m;
+  !m
+    ? "Something went wrong. Please try again."
+    : /not configured/i.test(m)
+      ? "Accounts aren't available on this server yet. Everything else works as a guest."
+      : /sign ?up is (not enabled|disabled)/i.test(m)
+        ? "New accounts are not open yet. Everything works without an account — continue as a guest."
+        : m;
 
 export function LoginForm() {
   const router = useRouter();

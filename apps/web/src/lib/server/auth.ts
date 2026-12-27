@@ -17,6 +17,8 @@ function build() {
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
+      // Sign-ups stay closed until email delivery (SMTP) is configured, so nobody waits for a mail that never comes.
+      disableSignUp: process.env.DISABLE_SIGNUP === "1",
       minPasswordLength: 10,
       sendResetPassword: async ({ user, url }) => {
         await sendMail(user.email, "Reset your Frha AI password", `Open this link to choose a new password:\n\n${url}\n\nIf you didn't ask for this, ignore this email.`);
