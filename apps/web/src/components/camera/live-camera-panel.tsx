@@ -13,6 +13,8 @@ export const cameraErrorHelp: Record<string, string> = {
   NoCamera: "Plug in a webcam, or check that your laptop camera isn't disabled by a privacy switch.",
   CameraBusy: "Close video-call apps (Zoom, Meet, Teams) or other tabs using the camera, then try again.",
   Disconnected: "Reconnect the camera and press Start again.",
+  CameraTimeout:
+    "Mac: System Settings → Privacy & Security → Camera → turn on your browser, then restart the browser. Windows: Settings → Privacy → Camera. Also close Zoom, Teams, FaceTime or OBS if they're open, then press Try again.",
   InsecureContext: "Open the site over https:// or on localhost.",
   Unsupported: "Try the latest Chrome, Edge or Firefox.",
   WasmLoadFailed: "Check your internet connection and reload. The vision runtime is about 10 MB the first time.",

@@ -7,6 +7,40 @@ export interface CameraConfig {
   height?: number;
   frameRate?: number;
   facingMode?: "user" | "environment";
+  /**
+   * getUserMedia can hang forever when the OS hasn't granted the browser camera access
+   * (e.g. macOS waiting on a system prompt) or another app holds the camera. Fail after this long.
+   */
+  timeoutMs?: number;
+}
+
+class CameraTimeout extends Error {
+  constructor() {
+    super("The camera did not respond.");
+    this.name = "CameraTimeout";
+  }
+}
+
+function withTimeout(p: Promise<MediaStream>, ms: number): Promise<MediaStream> {
+  return new Promise<MediaStream>((resolve, reject) => {
+    let timedOut = false;
+    const t = setTimeout(() => {
+      timedOut = true;
+      reject(new CameraTimeout());
+    }, ms);
+    p.then(
+      (stream) => {
+        clearTimeout(t);
+        // Arrived after we gave up: release it so the camera light turns off.
+        if (timedOut) stream.getTracks().forEach((tr) => tr.stop());
+        else resolve(stream);
+      },
+      (e) => {
+        clearTimeout(t);
+        if (!timedOut) reject(e);
+      },
+    );
+  });
 }
 
 export interface CameraDevice {
@@ -57,7 +91,7 @@ export class CameraEngine extends BaseEngine<CameraConfig, CameraExtra> {
       ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode }),
     };
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+      this.stream = await withTimeout(navigator.mediaDevices.getUserMedia({ video, audio: false }), this.config.timeoutMs ?? 15000);
     } catch (err) {
       // A remembered device may have been unplugged — retry with the default camera once.
       if (deviceId && (err as DOMException)?.name === "OverconstrainedError") {
@@ -187,6 +221,12 @@ export function mapGetUserMediaError(err: unknown): EngineError {
       return cameraError("CameraBusy", "The camera is in use by another app or could not be started. Close other apps using it and try again.", true);
     case "OverconstrainedError":
       return cameraError("Overconstrained", "The selected camera doesn't support the requested settings.", true);
+    case "CameraTimeout":
+      return cameraError(
+        "CameraTimeout",
+        "The camera didn't respond. Your computer may not have given this browser camera access yet, or another app is using the camera.",
+        true,
+      );
     case "AbortError":
       return cameraError("Aborted", "Starting the camera was interrupted. Please try again.", true);
     default:

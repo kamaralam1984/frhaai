@@ -115,3 +115,20 @@ test("camera disconnect mid-session is reported", async () => {
   await expect(page.getByText(/camera was disconnected/i)).toBeVisible({ timeout: 10_000 });
   await browser.close();
 });
+
+test("a camera that never responds shows help instead of spinning forever", async () => {
+  test.setTimeout(60_000);
+  const browser = await launch(["--use-fake-ui-for-media-stream"]);
+  const context = await browser.newContext({ permissions: ["camera"] });
+  const page = await context.newPage();
+  // Simulate the OS never answering (e.g. macOS camera access not granted to the browser).
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () => new Promise(() => {});
+  });
+  await page.goto(`${BASE}/camera-test`);
+  await page.getByRole("button", { name: "Start camera" }).click();
+  await expect(page.getByText(/The camera didn.t respond/)).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText(/Privacy & Security/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await browser.close();
+});
