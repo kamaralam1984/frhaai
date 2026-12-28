@@ -2,6 +2,21 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [1.3.0-beta] — 2026-12-29 — Stronger blink and head control
+### Changed
+- **Blink:** learns how far each person's eyes close, so weak closures, glasses and narrow or drooping eyes work. Cameras below the face (tablet on the lap) work too.
+- **Winks** are recognised when the other eye narrows as well, and ignored while the head is turned.
+- **Head:** steadier near the threshold; neutral is taken from a still head, follows slow slumping and adapts after a change of posture. Smiles and open mouth count from the resting face.
+- The blink graph shows the closing level that is really used.
+- Extension 0.4.0 with the same improvements.
+
+### Added
+- **Fit to my movement** on the Head & face page sets the angles to how far someone can comfortably move.
+
+### Fixed
+- Long blinks were cancelled by a single bad frame, or because closed eyes also read as looking down.
+- One eye opening slightly later than the other could count as a wink.
+
 ## [1.2.0-beta] — 2026-12-28 — Stronger eye tracking
 ### Changed
 - **Reaches the whole screen:** calibration uses 13 dots up to 5% from the edges, and the model no longer pulls the pointer towards the centre.

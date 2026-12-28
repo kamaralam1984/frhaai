@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { FaceGestureEmit, FaceMapping } from "@frha/engines/face-movement";
+import { fitThresholds, type FaceGestureEmit, type FaceMapping, type MovementRange } from "@frha/engines/face-movement";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CameraErrorNote } from "@/components/camera/camera-error-note";
@@ -49,9 +49,21 @@ export function FaceTest() {
   const [pose, setPose] = useState<{ yaw: number; pitch: number; roll: number; jaw: number; smile: number } | null>(null);
   const [log, setLog] = useState<(FaceGestureEmit & { id: number })[]>([]);
   const last = useRef(0);
+  const [fit, setFit] = useState<"idle" | "measuring" | "done" | "none">("idle");
+  const range = useRef<MovementRange | null>(null);
 
   useEffect(() => {
     const a = subscribeFacePose((p) => {
+      const m = range.current;
+      if (m && p.offsets) {
+        const { yaw, pitch, roll } = p.offsets;
+        m.left = Math.max(m.left, -yaw);
+        m.right = Math.max(m.right, yaw);
+        m.up = Math.max(m.up, -pitch);
+        m.down = Math.max(m.down, pitch);
+        m.tiltLeft = Math.max(m.tiltLeft, roll);
+        m.tiltRight = Math.max(m.tiltRight, -roll);
+      }
       const now = performance.now();
       if (now - last.current < 100) return;
       last.current = now;
@@ -69,6 +81,25 @@ export function FaceTest() {
   const c = f.config;
   const set = (fn: (p: typeof f) => typeof f) => t.updateInputs((prev) => ({ ...prev, face: fn(prev.face) }));
   const running = t.phase === "running";
+  const { updateInputs, muteFaceActions } = t;
+
+  useEffect(() => {
+    if (fit !== "measuring") return;
+    muteFaceActions(true);
+    range.current = { left: 0, right: 0, up: 0, down: 0, tiltLeft: 0, tiltRight: 0 };
+    const timer = setTimeout(() => {
+      const m = range.current;
+      range.current = null;
+      if (!m || Math.max(...Object.values(m)) < 10) return setFit("none");
+      updateInputs((prev) => ({ ...prev, face: { ...prev.face, config: { ...prev.face.config, ...fitThresholds(m, prev.face.config) } } }));
+      setFit("done");
+    }, 10_000);
+    return () => {
+      clearTimeout(timer);
+      range.current = null;
+      muteFaceActions(false);
+    };
+  }, [fit, updateInputs, muteFaceActions]);
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
@@ -142,6 +173,15 @@ export function FaceTest() {
           ))}
         </ul>
         <h3 className="mt-6 text-sm font-semibold text-fg">Thresholds</h3>
+        <div className="mt-2 rounded-lg border border-line bg-surface-2 p-3">
+          <p className="text-sm text-muted">Measure how far you can comfortably move and set the angles to match. Head actions are paused while measuring.</p>
+          <Button size="sm" variant="secondary" className="mt-2" disabled={!running || !pose || fit === "measuring"} onClick={() => setFit("measuring")}>Fit to my movement</Button>
+          <p role="status" className="mt-2 text-sm text-fg">
+            {fit === "measuring" && "For 10 seconds: slowly turn left and right, nod up and down, and tilt, only as far as is comfortable."}
+            {fit === "done" && "Done. The angles below now match your movement."}
+            {fit === "none" && "Not enough movement was seen, so nothing was changed."}
+          </p>
+        </div>
         <div className="mt-3 grid gap-4">
           {[
             { k: "yawDeg" as const, label: "Turn angle", min: 8, max: 40, unit: "°" },

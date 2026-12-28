@@ -97,6 +97,8 @@ interface TrackingCtx {
   updateSettings: (p: Partial<EyeSettings>) => void;
   lastFeatures: React.RefObject<GazeFeatures | null>;
   recenterFace: () => void;
+  /** While true, head gestures are shown but perform nothing (used while measuring movement). */
+  muteFaceActions: (mute: boolean) => void;
   inputs: InputSettings;
   updateInputs: (fn: (prev: InputSettings) => InputSettings) => void;
   voicePhase: VoicePhase;
@@ -122,6 +124,7 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
   const leaveArmedRef = useRef(0);
+  const faceMutedRef = useRef(false);
   const cameraRef = useRef<CameraEngine | null>(null);
   const faceRef = useRef<FaceEngine | null>(null);
   const eyeRef = useRef<EyeTrackingEngine | null>(null);
@@ -452,7 +455,7 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
           fm.onEvent((e) => {
             if (e.action === "face-lost") return announce("Face not visible. Tracking is waiting for you.");
             if (e.action === "face-found") return;
-            if (inputsRef.current.face.enabled) routeEvent(e);
+            if (inputsRef.current.face.enabled && !faceMutedRef.current) routeEvent(e);
           });
           await fm.init({ face, detector: inp.face.config, mapping: inp.face.mapping });
         }
@@ -726,6 +729,9 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const muteFaceActions = useCallback((mute: boolean) => {
+    faceMutedRef.current = mute;
+  }, []);
   const recenterFace = useCallback(() => faceMoveRef.current?.recenter(), []);
   const getLog = useCallback(() => dispatcherRef.current?.getLog() ?? [], []);
 
@@ -738,12 +744,12 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
       subscribeFacePose: facePoseHub.subscribe, subscribeFaceGesture: faceGestureHub.subscribe,
       subscribeHandFrame: handFrameHub.subscribe, subscribeHandGesture: handGestureHub.subscribe,
       subscribeTranscript: transcriptHub.subscribe, subscribeVoiceCommand: voiceCmdHub.subscribe, subscribeLog: logHub.subscribe, getLog,
-      calibration, setCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, lastFeatures, recenterFace,
+      calibration, setCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, lastFeatures, recenterFace, muteFaceActions,
       inputs, updateInputs,
       voicePhase, voiceError, voiceProcessing: inputs.voice.engine === "vosk" ? "offline" : "cloud", startVoice, stopVoice, typeCommand,
       dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce,
     }),
-    [phase, error, loadingModel, devices, activeDevice, stream, facePresent, start, stopCamera, selectDevice, emergencyStop, cameraStatus, faceStatus, eyeStatus, blinkStatus, faceMoveStatus, handStatus, voiceStatus, frameHub.subscribe, featureHub.subscribe, gazeHub.subscribe, blinkSignalHub.subscribe, blinkGestureHub.subscribe, facePoseHub.subscribe, faceGestureHub.subscribe, handFrameHub.subscribe, handGestureHub.subscribe, transcriptHub.subscribe, voiceCmdHub.subscribe, logHub.subscribe, getLog, calibration, setCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, recenterFace, inputs, updateInputs, voicePhase, voiceError, startVoice, stopVoice, typeCommand, dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce],
+    [phase, error, loadingModel, devices, activeDevice, stream, facePresent, start, stopCamera, selectDevice, emergencyStop, cameraStatus, faceStatus, eyeStatus, blinkStatus, faceMoveStatus, handStatus, voiceStatus, frameHub.subscribe, featureHub.subscribe, gazeHub.subscribe, blinkSignalHub.subscribe, blinkGestureHub.subscribe, facePoseHub.subscribe, faceGestureHub.subscribe, handFrameHub.subscribe, handGestureHub.subscribe, transcriptHub.subscribe, voiceCmdHub.subscribe, logHub.subscribe, getLog, calibration, setCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, recenterFace, muteFaceActions, inputs, updateInputs, voicePhase, voiceError, startVoice, stopVoice, typeCommand, dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce],
   );
 
   return (

@@ -31,6 +31,9 @@ export interface BlinkSignal {
   left: number;
   right: number;
   reliable: boolean;
+  frontal?: boolean;
+  /** Score at which this person's eyes currently count as closed */
+  closeAt?: number;
   reason?: "no-face" | "head-turned" | "looking-down";
 }
 
@@ -45,6 +48,12 @@ export class BlinkEngine extends BaseEngine<BlinkEngineConfig, BlinkExtra> {
   private unsub: (() => void) | null = null;
   private mapping = { ...defaultBlinkMapping };
   private lastRate = 0;
+  /** Usual head position. A tablet on the lap sees every face from below; that is not a turned head. */
+  private usual: { yaw: number; pitch: number } | null = null;
+  private lastT = 0;
+  private downSince: number | null = null;
+  /** A real closure is in progress */
+  private closing = false;
 
   constructor() {
     super("blink");
@@ -57,6 +66,8 @@ export class BlinkEngine extends BaseEngine<BlinkEngineConfig, BlinkExtra> {
 
   protected override async onStart() {
     this.detector.reset();
+    this.usual = null;
+    this.downSince = null;
     this.unsub?.();
     this.unsub = this.config.face.onFrame((f) => this.handle(f));
   }
@@ -130,13 +141,29 @@ export class BlinkEngine extends BaseEngine<BlinkEngineConfig, BlinkExtra> {
     const b = f.blendshapes;
     const left = b.eyeBlinkLeft ?? 0;
     const right = b.eyeBlinkRight ?? 0;
+    const closeAt = this.detector.closeAt();
     const pose = headPose(f.matrix);
-    if (Math.abs(pose.yaw) > (this.config.maxYaw ?? 0.5) || Math.abs(pose.pitch) > (this.config.maxPitch ?? 0.45)) {
-      return { t, left, right, reliable: false, reason: "head-turned" };
+    const usual = (this.usual ??= { yaw: clamp(pose.yaw, 0.3), pitch: clamp(pose.pitch, 0.3) });
+    const k = 1 - Math.exp(-Math.min(Math.max(t - this.lastT, 0), 200) / 8000);
+    this.lastT = t;
+    usual.yaw = clamp(usual.yaw + (pose.yaw - usual.yaw) * k, 0.3);
+    usual.pitch = clamp(usual.pitch + (pose.pitch - usual.pitch) * k, 0.3);
+    const yaw = Math.abs(pose.yaw - usual.yaw);
+    if (yaw > (this.config.maxYaw ?? 0.5) || Math.abs(pose.pitch - usual.pitch) > (this.config.maxPitch ?? 0.45)) {
+      return { t, left, right, closeAt, reliable: false, reason: "head-turned" };
     }
-    // Looking far down lowers the eyelids and mimics a closure.
-    const down = Math.min(b.eyeLookDownLeft ?? 0, b.eyeLookDownRight ?? 0);
-    if (down > 0.65) return { t, left, right, reliable: false, reason: "looking-down" };
-    return { t, left, right, reliable: true };
+    // Looking far down lowers the lids and mimics a closure, but closing the eyes also reads as looking down.
+    // Someone who was looking down first, or whose lids aren't fully shut, is looking down.
+    const down = Math.min(b.eyeLookDownLeft ?? 0, b.eyeLookDownRight ?? 0) > 0.65;
+    const shut = this.detector.shut(left, right);
+    if (!down) this.downSince = null;
+    else if (!shut) this.downSince ??= t;
+    if (down && (!shut || (this.downSince !== null && t - this.downSince > 150 && !this.closing))) {
+      return { t, left, right, closeAt, reliable: false, reason: "looking-down" };
+    }
+    this.closing = shut;
+    return { t, left, right, closeAt, reliable: true, frontal: Math.abs(pose.yaw) < 0.35 };
   }
 }
+
+const clamp = (v: number, max: number) => Math.min(Math.max(v, -max), max);

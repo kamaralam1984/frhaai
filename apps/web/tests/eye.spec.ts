@@ -78,6 +78,19 @@ test("blink test shows live signal and no false actions from open eyes", async (
   await browser.close();
 });
 
+test("fitting head angles to someone who doesn't move changes nothing", async () => {
+  test.setTimeout(90_000);
+  const { browser, page } = await open("/face-test");
+  await page.getByRole("button", { name: "Start camera" }).click();
+  const fit = page.getByRole("button", { name: "Fit to my movement" });
+  await expect(fit).toBeEnabled({ timeout: 60_000 });
+  const before = await page.getByLabel("Turn angle").inputValue();
+  await fit.click();
+  await expect(page.getByText("Not enough movement was seen")).toBeVisible({ timeout: 20_000 });
+  expect(await page.getByLabel("Turn angle").inputValue()).toBe(before);
+  await browser.close();
+});
+
 test("re-centre shifts the saved calibration to where the person is looking", async () => {
   test.setTimeout(90_000);
   const { browser, page } = await open("/calibrate");

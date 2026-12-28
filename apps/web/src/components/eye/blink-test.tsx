@@ -46,7 +46,7 @@ function SignalGraph() {
       ctx.clearRect(0, 0, w, h);
       const css = getComputedStyle(document.documentElement);
       // threshold line
-      const th = closeLevel;
+      const th = s.closeAt ?? closeLevel; // follows what was learned about this person's eyes
       ctx.strokeStyle = css.getPropertyValue("--border-strong");
       ctx.setLineDash([6, 6]);
       ctx.beginPath();

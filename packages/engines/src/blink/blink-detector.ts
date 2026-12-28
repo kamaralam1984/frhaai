@@ -48,6 +48,8 @@ export interface BlinkSample {
   right: number;
   /** false when face lost / head turned too far / looking down — frame is ignored for gestures */
   reliable: boolean;
+  /** false when the head is turned enough to hide part of one eye: no winks then */
+  frontal?: boolean;
 }
 
 export interface BlinkEmit {
@@ -60,26 +62,83 @@ export interface BlinkEmit {
 
 type EyeState = { closed: boolean; since: number };
 
+const quantile = (v: number[], q: number) => [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(q * v.length))]!;
+
+/** How far this person's lid score travels, learned while they use it. */
+class EyeRange {
+  base = 0.1;
+  private peaks: number[] = [];
+  private first: number[] | null = [];
+
+  /** Score → 0 (this eye open) … 1 (this eye shut) */
+  norm(v: number) {
+    return (v - this.base) / this.range();
+  }
+
+  /** Score at a normalised level (for drawing the threshold) */
+  at(level: number) {
+    return this.base + level * this.range();
+  }
+
+  private range() {
+    // Some lids, glasses or cameras never read as fully closed. Trust that only after several blinks, and
+    // never go below half the scale: a glance downwards must not start to look like a closure.
+    const peak = this.peaks.length >= 5 ? quantile(this.peaks, 0.8) : 1;
+    return Math.max(Math.min(peak, 1) - this.base, Math.min(0.5, 1 - this.base));
+  }
+
+  /** The first moments set the resting level directly, so narrow or drooping eyes work from the start. */
+  starting(v: number) {
+    if (!this.first) return false;
+    this.first.push(v);
+    if (this.first.length < 12) return true;
+    this.base = Math.min(quantile(this.first, 0.3), 0.6);
+    this.first = null;
+    return false;
+  }
+
+  rest(v: number) {
+    if (this.norm(v) < 0.35) this.base += (v - this.base) * (v < this.base ? 0.08 : 0.02);
+  }
+
+  blinked(peak: number) {
+    this.peaks.push(peak);
+    if (this.peaks.length > 12) this.peaks.shift();
+  }
+}
+
+/** Bad frames (motion blur, a hand in front of the face) shorter than this don't cancel a closure. */
+const GAP_MS = 160;
+
 export class BlinkDetector {
   private L: EyeState = { closed: false, since: 0 };
   private R: EyeState = { closed: false, since: 0 };
+  private rangeL = new EyeRange();
+  private rangeR = new EyeRange();
   private bothSince: number | null = null;
+  private reopenAt: number | null = null;
   private longFired = false;
   private veryLongFired = false;
-  private winkFired = false;
+  private wink: { eye: "left" | "right"; since: number; fired: boolean } | null = null;
+  private lastBoth = -Infinity;
   private lastNatural = -Infinity;
   private lastAction = -Infinity;
-  private baseL = 0.1;
-  private baseR = 0.1;
   private naturalTimes: number[] = [];
+  private lastT = -Infinity;
+  private badSince: number | null = null;
+  /** Rise and fall of the lid score, to learn how high it gets for this person */
+  private excursion: { since: number; l: number; r: number } | null = null;
 
   constructor(public cfg: BlinkConfig = defaultBlinkConfig) {}
 
+  /** Forget the gesture in progress. What was learned about the person's eyes is kept. */
   reset() {
     this.L = { closed: false, since: 0 };
     this.R = { closed: false, since: 0 };
-    this.bothSince = null;
-    this.longFired = this.veryLongFired = this.winkFired = false;
+    this.bothSince = this.reopenAt = null;
+    this.longFired = this.veryLongFired = false;
+    this.wink = null;
+    this.excursion = null;
   }
 
   /** Natural blinks per minute over the last 60 s (informational). */
@@ -89,47 +148,83 @@ export class BlinkDetector {
   }
 
   baselines() {
-    return { left: this.baseL, right: this.baseR };
+    return { left: this.rangeL.base, right: this.rangeR.base };
   }
 
-  private thresholds(base: number) {
-    const range = 1 - base;
-    return { close: base + range * this.cfg.closeLevel, open: base + range * this.cfg.openLevel };
+  /** Raw score at which the eyes currently count as closed (average of both). */
+  closeAt() {
+    return (this.rangeL.at(this.cfg.closeLevel) + this.rangeR.at(this.cfg.closeLevel)) / 2;
   }
 
-  private canAct(t: number) {
-    return t - this.lastAction >= this.cfg.cooldownMs;
+  /** Both lids are down much further than looking down alone would bring them. */
+  shut(left: number, right: number) {
+    return Math.min(this.rangeL.norm(left), this.rangeR.norm(right)) >= 0.75;
   }
 
   private act(out: BlinkEmit[], e: BlinkEmit) {
-    if (!this.canAct(e.t)) return;
+    if (e.t - this.lastAction < this.cfg.cooldownMs) return;
     this.lastAction = e.t;
     out.push(e);
+  }
+
+  private learn(s: BlinkSample, l: number, r: number) {
+    if (!this.L.closed && !this.R.closed) {
+      this.rangeL.rest(s.left);
+      this.rangeR.rest(s.right);
+    }
+    // Only quick up-and-down movements of both lids are blinks; a glance down lasts longer.
+    if (Math.min(l, r) > 0.2) {
+      this.excursion ??= { since: s.t, l: 0, r: 0 };
+      this.excursion.l = Math.max(this.excursion.l, s.left);
+      this.excursion.r = Math.max(this.excursion.r, s.right);
+    } else if (this.excursion) {
+      if (s.t - this.excursion.since <= 350) {
+        this.rangeL.blinked(this.excursion.l);
+        this.rangeR.blinked(this.excursion.r);
+      }
+      this.excursion = null;
+    }
   }
 
   update(s: BlinkSample): BlinkEmit[] {
     const out: BlinkEmit[] = [];
     if (!s.reliable) {
-      // Don't let unreliable frames create or finish gestures.
-      this.reset();
+      // Unreliable frames never create or finish gestures, but a very short gap doesn't cancel one either.
+      this.badSince ??= s.t;
+      if (s.t - this.badSince > GAP_MS) this.reset();
       return out;
     }
-    // Slowly adapt the open-eye baseline while eyes are open (narrow eyes have higher resting scores).
-    if (!this.L.closed && !this.R.closed) {
-      if (s.left < 0.45) this.baseL += (s.left - this.baseL) * 0.02;
-      if (s.right < 0.45) this.baseR += (s.right - this.baseR) * 0.02;
-    }
-    const tl = this.thresholds(this.baseL);
-    const tr = this.thresholds(this.baseR);
+    this.badSince = null;
+    const dt = s.t - this.lastT;
+    this.lastT = s.t;
+    if (dt > 1000) this.reset();
+    const startL = this.rangeL.starting(s.left);
+    const startR = this.rangeR.starting(s.right);
+    if (startL || startR) return out;
 
-    const step = (eye: EyeState, v: number, th: { close: number; open: number }) => {
-      if (!eye.closed && v >= th.close) return { closed: true, since: s.t };
-      if (eye.closed && v <= th.open) return { closed: false, since: s.t };
+    const l = this.rangeL.norm(s.left);
+    const r = this.rangeR.norm(s.right);
+    this.learn(s, l, r);
+
+    const step = (eye: EyeState, v: number) => {
+      if (!eye.closed && v >= this.cfg.closeLevel) return { closed: true, since: s.t };
+      if (eye.closed && v <= this.cfg.openLevel) return { closed: false, since: s.t };
       return eye;
     };
     const prevBoth = this.L.closed && this.R.closed;
-    this.L = step(this.L, s.left, tl);
-    this.R = step(this.R, s.right, tr);
+    const nextL = step(this.L, l);
+    const nextR = step(this.R, r);
+
+    // During a deliberate closure one flickering frame must not start the count again, so wait for a second
+    // one. Short blinks and slow cameras skip this: there every frame counts.
+    if (prevBoth && !(nextL.closed && nextR.closed) && this.bothSince !== null && dt <= 50 && s.t - this.bothSince > 250 && this.reopenAt === null) {
+      this.reopenAt = s.t;
+      return out;
+    }
+    const openedAt = this.reopenAt ?? s.t;
+    this.reopenAt = null;
+    this.L = nextL;
+    this.R = nextR;
     const both = this.L.closed && this.R.closed;
 
     // ---- both-eye closure ----
@@ -137,6 +232,7 @@ export class BlinkDetector {
       this.bothSince = s.t;
       this.longFired = this.veryLongFired = false;
     }
+    if (both) this.lastBoth = s.t;
     if (both && this.bothSince !== null) {
       const d = s.t - this.bothSince;
       if (!this.longFired && d >= this.cfg.longBlinkMs) {
@@ -150,7 +246,7 @@ export class BlinkDetector {
       }
     }
     if (!both && prevBoth && this.bothSince !== null) {
-      const d = s.t - this.bothSince;
+      const d = openedAt - this.bothSince;
       this.bothSince = null;
       if (d >= this.cfg.minBlinkMs && d < this.cfg.longBlinkMs) {
         this.naturalTimes.push(s.t);
@@ -164,20 +260,25 @@ export class BlinkDetector {
       }
     }
 
-    // ---- winks: one eye closed while the other is clearly open ----
-    const clearlyOpenL = s.left <= tl.open;
-    const clearlyOpenR = s.right <= tr.open;
-    const winkL = this.L.closed && !this.R.closed && clearlyOpenR;
-    const winkR = this.R.closed && !this.L.closed && clearlyOpenL;
-    if (!winkL && !winkR) this.winkFired = false;
-    if (!this.winkFired && (winkL || winkR)) {
-      const since = winkL ? this.L.since : this.R.since;
-      const d = s.t - since;
-      if (d >= this.cfg.winkMs) {
-        this.winkFired = true;
-        const other = winkL ? s.right : s.left;
-        this.act(out, { gesture: winkL ? "wink-left" : "wink-right", t: s.t, durationMs: d, confidence: Math.max(0, 1 - other * 1.5) });
+    // ---- winks ----
+    // Hardly anyone can close one eye without the other narrowing, so compare the two eyes instead of
+    // asking for a wide-open second eye. A turned head hides one eye and would look the same.
+    const eye = this.L.closed && !this.R.closed ? "left" : this.R.closed && !this.L.closed ? "right" : null;
+    const other = eye === "left" ? r : l;
+    const gap = Math.abs(l - r);
+    // Lids rarely open at the same instant: the slower one after a blink is not a wink.
+    const settled = s.t - this.lastBoth > 200;
+    if (eye && s.frontal !== false && settled && gap >= 0.35 && other < this.cfg.closeLevel * 0.9) {
+      if (this.wink?.eye !== eye) this.wink = { eye, since: s.t, fired: false };
+      const d = s.t - this.wink.since;
+      if (!this.wink.fired && d >= this.cfg.winkMs) {
+        this.wink.fired = true;
+        this.act(out, { gesture: eye === "left" ? "wink-left" : "wink-right", t: s.t, durationMs: d, confidence: Math.min(1, 0.5 + gap * 0.6) });
       }
+    } else if (!eye || both) {
+      this.wink = null;
+    } else if (this.wink && !this.wink.fired) {
+      this.wink = null;
     }
     return out;
   }

@@ -37,6 +37,10 @@ test("scanning mode selects a row then a key with the Space key", async ({ page 
 });
 
 test("communication board speaks tiles, adds custom tiles, and emergency asks first", async ({ page }) => {
+  // Speech uses the computer's real voice even in a hidden browser; don't alarm whoever is nearby.
+  await page.addInitScript(() => {
+    window.speechSynthesis.speak = () => {};
+  });
   await page.goto("/communicate");
   await page.getByRole("button", { name: /मुझे पानी चाहिए/ }).first().click();
   await expect(page.getByText("I want water").first()).toBeVisible();
