@@ -123,7 +123,7 @@ export function EyeKeyboard() {
       </div>
 
       <div ref={rootRef} className="grid gap-1.5 rounded-[var(--radius-card)] border border-line bg-surface-2 p-1.5 sm:gap-2 sm:p-3" data-scan-root>
-        <div data-scan-row className="flex gap-2" aria-label="Suggestions">
+        <div data-scan-row role="group" className="flex gap-2" aria-label="Suggestions">
           {suggestions.map((w) => (
             <button key={w} type="button" onClick={() => applySuggestion(w)} className={cn(keyCls, "bg-accent-soft text-lg text-accent sm:text-xl")}>{w}</button>
           ))}

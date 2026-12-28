@@ -80,7 +80,7 @@ export function AdminUsers({ subscriptions = false }: { subscriptions?: boolean 
       <Input id="uq" placeholder="Search name or email" value={q} onChange={(e) => setQ(e.target.value)} className="max-w-sm" />
       {note && <p role="alert" className="mt-3 text-sm text-error-text">{note}</p>}
       {error && <p className="mt-3 text-sm text-error-text">{error}</p>}
-      <div className="mt-4 overflow-x-auto" tabIndex={0} aria-label="Users table">
+      <div className="mt-4 overflow-x-auto" tabIndex={0} role="region" aria-label="Users table">
         <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="text-muted"><tr><th className="py-2 font-medium">User</th><th className="font-medium">Verified</th>{subscriptions ? <th className="font-medium">Plan</th> : <th className="font-medium">Role</th>}<th className="font-medium">Status</th><th className="font-medium"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody className="divide-y divide-line">

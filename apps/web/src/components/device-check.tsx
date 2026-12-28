@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, CircleAlert, CircleX, RotateCw } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { runDeviceCheck, type CheckResult, type CheckState } from "@/lib/device-check";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,7 @@ const stateMeta: Record<CheckState, { icon: typeof CheckCircle2; className: stri
 
 export function DeviceCheck({ compact = false, className }: { compact?: boolean; className?: string }) {
   const [results, setResults] = useState<CheckResult[] | null>(null);
+  const reduce = useReducedMotionConfig();
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,7 +79,7 @@ export function DeviceCheck({ compact = false, className }: { compact?: boolean;
             return (
               <motion.li
                 key={r.id}
-                initial={{ opacity: 0, y: 4 }}
+                initial={reduce ? false : { opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.2, delay: i * 0.03 }}
                 className="flex gap-3 px-5 py-3.5"

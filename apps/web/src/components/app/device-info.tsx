@@ -73,7 +73,7 @@ export function DeviceInfo() {
         <div key={key} className="flex items-center justify-between gap-4 py-2.5 text-sm">
           <dt className="text-muted">{label}</dt>
           <dd className="text-right font-medium tabular-nums text-fg">
-            {info ? info[key] : <span className="inline-block h-4 w-20 animate-pulse rounded bg-surface-2" aria-label="Loading" />}
+            {info ? info[key] : <span className="inline-block h-4 w-20 animate-pulse rounded bg-surface-2"><span className="sr-only">Loading</span></span>}
           </dd>
         </div>
       ))}
