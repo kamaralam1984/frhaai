@@ -2,6 +2,20 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [1.1.0-beta] — 2026-12-28 — Full audit
+### Fixed
+- **Desktop:** dwell click never fired in system-wide control (the timer restarted on every engine status update). Gaze control now keeps running on every Frha page, clicks once instead of twice, scroll/back/forward gestures act on the app in front, and a full-screen calibration is found again after a restart.
+- **Accuracy:** small head movements after calibration no longer throw the pointer across the screen; regularisation is chosen per person; looking down is no longer mistaken for closed eyes; large controls no longer teach the calibration wrong positions.
+- **Mobile:** the calibration survives the address bar appearing/disappearing; rotating says that a calibration for that size is needed.
+- **Voice:** listening no longer stops silently after long quiet periods; stopping while the offline model loads no longer opens the microphone; typed commands never start the microphone.
+- Admin switches for sign-up and settings sync are now enforced. Sign-in only redirects within this site. Rate limits use Cloudflare's client address. AI provider calls time out after 30 s.
+- The service worker no longer stores account or admin pages. The sidebar shows whether you are signed in.
+
+### Added
+- The screen stays awake while tracking (web, extension, desktop).
+- Content-Security-Policy header; vision models are cached by browsers and Cloudflare.
+- Extension 0.2.0: less work per gaze update, "power" permission, harmless MediaPipe messages no longer appear under Errors.
+
 ## [1.0.1-beta] — 2026-12-27 — Responsive polish
 ### Fixed
 - Pages wider than the screen on phones (Blink, Head & face, Hands, Voice, Gesture settings, My AI memory) and on 1024 px tablets (Gesture settings): grid children may now shrink, long commands wrap, dropdowns fit their column.

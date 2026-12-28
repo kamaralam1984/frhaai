@@ -88,7 +88,7 @@ export function SmartBrowser() {
         <Puzzle aria-hidden className="mt-1 size-6 shrink-0 text-accent" />
         <div>
           <h2 className="font-semibold text-fg">Control other websites hands-free</h2>
-          <p className="mt-1 text-sm text-muted">Browsers don&apos;t let one website control another, so sites open in a new tab. The Frha AI browser extension brings eye, blink, head, hand and voice control to every website.</p>
+          <p className="mt-1 text-sm text-muted">Browsers don&apos;t let one website control another, so sites open in a new tab. The Frha AI browser extension brings eye, blink, head and face control to most other websites.</p>
         </div>
       </section>
     </div>

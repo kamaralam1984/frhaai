@@ -37,19 +37,20 @@ const decisionText: Record<VoiceCommand["decision"], string> = {
 
 export function VoicePanel() {
   const t = useTracking();
+  const { subscribeTranscript, subscribeVoiceCommand } = t;
   const [interim, setInterim] = useState("");
   const [history, setHistory] = useState<(VoiceCommand & { id: number })[]>([]);
   const [typed, setTyped] = useState("");
 
   useEffect(() => {
-    const a = t.subscribeTranscript((tr) => setInterim(tr.isFinal ? "" : tr.text));
+    const a = subscribeTranscript((tr) => setInterim(tr.isFinal ? "" : tr.text));
     let id = 0;
-    const b = t.subscribeVoiceCommand((c) => setHistory((h) => [{ ...c, id: ++id }, ...h].slice(0, 10)));
+    const b = subscribeVoiceCommand((c) => setHistory((h) => [{ ...c, id: ++id }, ...h].slice(0, 10)));
     return () => {
       a();
       b();
     };
-  }, [t]);
+  }, [subscribeTranscript, subscribeVoiceCommand]);
 
   const v = t.inputs.voice;
   const setVoice = (p: Partial<typeof v>) => t.updateInputs((prev) => ({ ...prev, voice: { ...prev.voice, ...p } }));
@@ -107,8 +108,7 @@ export function VoicePanel() {
           onSubmit={(e) => {
             e.preventDefault();
             if (!typed.trim()) return;
-            if (t.voicePhase === "off") void t.startVoice().then(() => t.typeCommand(typed));
-            else t.typeCommand(typed);
+            t.typeCommand(typed);
             setTyped("");
           }}
         >

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { db } from "@/lib/server/db";
+import { flagOn } from "@/lib/server/flags";
 import { ProviderUnavailable, runAI } from "@/lib/server/providers";
 import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { guard, requireUser } from "@/lib/server/session";
@@ -13,8 +13,7 @@ export async function POST(req: Request) {
   return guard(async () => {
     const s = await requireUser();
     if (!rateLimit(`ai:${s.user.id}:${clientIp(req)}`, 10, 0.05)) return Response.json({ error: "Too many requests" }, { status: 429 });
-    const flag = await db().featureFlag.findUnique({ where: { key: "cloud-ai" } });
-    if (!flag?.enabled) return Response.json({ error: "Cloud AI features are turned off on this server." }, { status: 403 });
+    if (!(await flagOn("cloud-ai"))) return Response.json({ error: "Cloud AI features are turned off on this server." }, { status: 403 });
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: "Invalid input" }, { status: 400 });
     try {

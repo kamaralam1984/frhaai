@@ -1,9 +1,11 @@
 import "server-only";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { admin } from "better-auth/plugins";
 import { db } from "@/lib/server/db";
+import { flagOn } from "@/lib/server/flags";
 import { sendMail } from "@/lib/server/mailer";
 
 const adminEmails = (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
@@ -32,7 +34,20 @@ function build() {
       },
     },
     session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
-    rateLimit: { enabled: true, window: 60, max: 30 },
+    rateLimit: {
+      enabled: true,
+      window: 60,
+      max: 30,
+      // Read once per page view; it must not use up the allowance that protects sign-in.
+      customRules: { "/get-session": { window: 60, max: 600 } },
+    },
+    // Cloudflare sets cf-connecting-ip itself; x-forwarded-for can be faked by the visitor to dodge the rate limit.
+    advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip", "x-forwarded-for"] } },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/sign-up/email" && !(await flagOn("registration"))) throw new APIError("FORBIDDEN", { message: "Sign up is disabled" });
+      }),
+    },
     databaseHooks: {
       user: {
         create: {

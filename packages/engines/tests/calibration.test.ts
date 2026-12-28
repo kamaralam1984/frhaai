@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluate, fitCalibration, ninePointGrid, predict, validationPoints, type CalibrationSample } from "../src/eye-tracking/calibration";
+import { nearestSize, parseSize } from "../src/eye-tracking/calibration-match";
 import type { GazeFeatures } from "../src/eye-tracking/features";
 
 const W = 1440, H = 900;
@@ -45,5 +46,34 @@ describe("calibration", () => {
 
   it("refuses to fit with too little data", () => {
     expect(() => fitCalibration(collect(ninePointGrid(W, H).slice(0, 2), 5, 0.01), { width: W, height: H, dpr: 1 })).toThrow();
+  });
+
+  it("stays usable after small head movements", () => {
+    let worst = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const model = fitCalibration(collect(ninePointGrid(W, H), 25, 0.02, seed), { width: W, height: H, dpr: 1 });
+      for (const t of validationPoints(W, H)) {
+        const f = feat(t.x, t.y, 0, rng(3));
+        const p = predict(model, { ...f, yaw: 0.05, pitch: -0.05, noseX: 0.53, noseY: 0.48, scale: 0.105 });
+        worst = Math.max(worst, Math.hypot(p.x - t.x, p.y - t.y));
+      }
+    }
+    expect(worst).toBeLessThan(250);
+  });
+
+  it("keeps bottom-of-screen samples when looking down lowers the lids", () => {
+    const lower = (s: CalibrationSample) => ({ ...s, features: { ...s.features, blink: 0.05 + 0.5 * (s.target.y / H) } });
+    const model = fitCalibration(collect(ninePointGrid(W, H), 25, 0.01).map(lower), { width: W, height: H, dpr: 1 });
+    expect(model.closedAt!).toBeGreaterThan(0.6);
+    expect(model.closedAt!).toBeLessThanOrEqual(0.75);
+    expect(evaluate(model, collect(validationPoints(W, H), 15, 0.01, 7).map(lower)).points).toHaveLength(4);
+  });
+
+  it("finds the calibration for a similar window size only", () => {
+    const sizes = [parseSize("frha-calibration-390x844")!, parseSize("frha-calibration-1440x900")!];
+    expect(nearestSize(sizes, 390, 720)).toEqual({ width: 390, height: 844 }); // address bar shown
+    expect(nearestSize(sizes, 844, 390)).toBeNull(); // rotated
+    expect(nearestSize(sizes, 1000, 900)).toBeNull(); // resized
+    expect(parseSize("nope")).toBeNull();
   });
 });

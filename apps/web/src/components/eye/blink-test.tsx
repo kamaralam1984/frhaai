@@ -21,7 +21,8 @@ const gestureLabel: Record<string, string> = {
 
 /** Live closure signal graph drawn from real blendshape values. */
 function SignalGraph() {
-  const t = useTracking();
+  const { subscribeBlinkSignal, inputs } = useTracking();
+  const closeLevel = inputs.blink.config.closeLevel;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [reason, setReason] = useState<string | null>(null);
 
@@ -30,7 +31,7 @@ function SignalGraph() {
     if (!c) return;
     const hist: { l: number; r: number; ok: boolean }[] = [];
     let lastReason: string | null = null;
-    const unsub = t.subscribeBlinkSignal((s) => {
+    const unsub = subscribeBlinkSignal((s) => {
       hist.push({ l: s.left, r: s.right, ok: s.reliable });
       if (hist.length > 240) hist.shift();
       const nr = s.reliable ? null : (s.reason ?? null);
@@ -45,7 +46,7 @@ function SignalGraph() {
       ctx.clearRect(0, 0, w, h);
       const css = getComputedStyle(document.documentElement);
       // threshold line
-      const th = t.inputs.blink.config.closeLevel;
+      const th = closeLevel;
       ctx.strokeStyle = css.getPropertyValue("--border-strong");
       ctx.setLineDash([6, 6]);
       ctx.beginPath();
@@ -69,7 +70,7 @@ function SignalGraph() {
       draw("r", css.getPropertyValue("--success"));
     });
     return unsub;
-  }, [t]);
+  }, [subscribeBlinkSignal, closeLevel]);
 
   return (
     <div>
@@ -86,6 +87,7 @@ function SignalGraph() {
 
 export function BlinkTest() {
   const t = useTracking();
+  const { subscribeBlinkGesture } = t;
   const [log, setLog] = useState<(BlinkEmit & { id: number })[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [falseTest, setFalseTest] = useState<{ until: number; actions: number; naturals: number } | null>(null);
@@ -97,7 +99,7 @@ export function BlinkTest() {
 
   useEffect(() => {
     let id = 0;
-    return t.subscribeBlinkGesture((g) => {
+    return subscribeBlinkGesture((g) => {
       setLog((l) => [{ ...g, id: ++id }, ...l].slice(0, 12));
       setCounts((c) => ({ ...c, [g.gesture]: (c[g.gesture] ?? 0) + 1 }));
       const ft = falseRef.current;
@@ -105,7 +107,7 @@ export function BlinkTest() {
         setFalseTest({ ...ft, actions: ft.actions + (g.gesture === "natural-blink" ? 0 : 1), naturals: ft.naturals + (g.gesture === "natural-blink" ? 1 : 0) });
       }
     });
-  }, [t]);
+  }, [subscribeBlinkGesture]);
 
   // tick the countdown
   useEffect(() => {

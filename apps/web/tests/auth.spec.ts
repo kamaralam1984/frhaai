@@ -50,6 +50,9 @@ async function login(page: Page, u: typeof user) {
   await expect(page).toHaveURL(/\/account/, { timeout: 20_000 });
 }
 
+/** Better Auth allows 3 sign-ins per 10 seconds from one address. */
+const signInCooldown = (page: Page) => page.waitForTimeout(11_000);
+
 test("health endpoint reports the database", async ({ request }) => {
   const r = await request.get("/api/health");
   expect(r.status()).toBe(200);
@@ -127,6 +130,36 @@ test("admin manages providers with encrypted keys and audit log", async ({ page 
   // cloud AI stays off until explicitly enabled
   const ai = await page.request.post("/api/ai/summarize", { data: { text: "hello" } });
   expect(ai.status()).toBe(403);
+});
+
+test("admin switches for sign-up and sync are enforced", async ({ page, browser }) => {
+  await signInCooldown(page);
+  await login(page, adminUser);
+  const flag = async (key: string, enabled: boolean) => expect((await page.request.put("/api/admin/settings", { data: { key, enabled } })).status()).toBe(200);
+  await flag("sync", false);
+  expect((await userPage.request.get("/api/sync")).status()).toBe(403);
+  await flag("sync", true);
+  expect((await userPage.request.get("/api/sync")).status()).toBe(200);
+  await flag("registration", false);
+  const ctx = await browser.newContext();
+  const guest = await ctx.newPage();
+  await guest.goto("/register");
+  await guest.getByLabel("Name").fill("Late");
+  await guest.getByLabel("Email").fill(`late${stamp}@frha.test`);
+  await guest.getByLabel("Password").fill("long-enough-password");
+  await guest.getByRole("button", { name: "Create account" }).click();
+  await expect(guest.getByText(/New accounts are not open yet/)).toBeVisible();
+  await ctx.close();
+  await flag("registration", true);
+});
+
+test("sign-in never redirects to another site", async ({ page }) => {
+  await signInCooldown(page);
+  await page.goto("/login?next=//example.com/phish");
+  await page.getByLabel("Email").fill(user.email);
+  await page.getByLabel("Password").fill(user.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/localhost:\d+\/account/, { timeout: 20_000 });
 });
 
 test("account deletion removes the user", async () => {

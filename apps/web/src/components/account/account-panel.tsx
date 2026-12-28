@@ -6,13 +6,17 @@ import { CloudDownload, CloudUpload, Download, LogOut, Trash2 } from "lucide-rea
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
-import { loadCalibration, useTracking } from "@/lib/engines/tracking-provider";
+import { loadCalibration } from "@/lib/engines/calibration-store";
+import { useTracking } from "@/lib/engines/tracking-provider";
 import { loadCustomTiles, saveCustomTiles, type AacTile } from "@/lib/aac";
 import { readA11yPrefs, saveA11yPrefs, applyA11yPrefs, type A11yPrefs } from "@/lib/a11y-prefs";
 
 interface Props {
   user: { name: string; email: string; role?: string | null };
 }
+
+const reason = async (res: Response, what: string) =>
+  ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `Couldn't ${what} (${res.status}).`;
 
 /** Settings sync, data export and account deletion. Camera data is never synced. */
 export function AccountPanel({ user }: Props) {
@@ -37,7 +41,7 @@ export function AccountPanel({ user }: Props) {
       }),
     });
     setBusy(null);
-    setMsg(res.ok ? "Settings saved to your account." : `Couldn't save (${res.status}).`);
+    setMsg(res.ok ? "Settings saved to your account." : await reason(res, "save"));
   };
 
   const download = async () => {
@@ -45,7 +49,7 @@ export function AccountPanel({ user }: Props) {
     setMsg(null);
     const res = await fetch("/api/sync");
     setBusy(null);
-    if (!res.ok) return setMsg(`Couldn't load (${res.status}).`);
+    if (!res.ok) return setMsg(await reason(res, "load"));
     const j = (await res.json()) as { settings: { inputs?: typeof t.inputs; eye?: typeof t.settings; a11y?: A11yPrefs; aacTiles?: AacTile[] } | null };
     if (!j.settings) return setMsg("No saved settings in your account yet.");
     if (j.settings.inputs) t.updateInputs(() => j.settings!.inputs!);

@@ -14,7 +14,11 @@ const check = (name, ok, detail = "") => {
 };
 
 const app = await electron.launch({
-  args: [path.join(here, "..")],
+  args: [
+    path.join(here, ".."),
+    "--use-fake-device-for-media-stream",
+    `--use-file-for-fake-video-capture=${process.env.FRHA_FAKE_VIDEO ?? path.join(here, "..", "..", "web", "tests", "fixtures", "face.y4m")}`,
+  ],
   env: { ...process.env, FRHA_DRY_RUN: "1", FRHA_URL: process.env.FRHA_URL ?? "http://localhost:4318/control-studio" },
 });
 try {
@@ -43,6 +47,34 @@ try {
   check("System-wide control panel appears only inside the desktop app", true);
   const disabled = await win.getByRole("button", { name: "Start system-wide control" }).isDisabled();
   check("system-wide control can't start before camera + calibration", disabled);
+
+  const scrolled = await win.evaluate(async () => [await window.frhaDesktop.scroll(-6), await window.frhaDesktop.scroll(999), await window.frhaDesktop.scroll(Number.NaN)]);
+  const log3 = (await win.evaluate(() => window.frhaDesktop.dryLog())).slice(-2);
+  check("scrolling other apps is validated and clamped", JSON.stringify(scrolled) === "[true,true,false]" && JSON.stringify(log3) === JSON.stringify([["scroll", -6], ["scroll", 20]]), JSON.stringify(log3));
+  check("keeps the display awake only while asked", (await win.evaluate(() => window.frhaDesktop.keepAwake(true))) === true && (await win.evaluate(() => window.frhaDesktop.keepAwake(false))) === false);
+
+  // Whole path: fake camera (a still face) → face model → gaze → OS cursor → one dwell click.
+  // The made-up calibration always answers "centre of the window", i.e. someone holding their gaze.
+  await win.evaluate(() => {
+    const zero = Array(11).fill(0);
+    const [width, height] = [innerWidth, innerHeight];
+    const model = { version: 1, createdAt: 1, screen: { width, height, dpr: 1 }, mean: zero, std: Array(11).fill(1), wx: [width / 2, ...zero], wy: [height / 2, ...zero], lambda: 1, pose: { yaw: [-3, 3], pitch: [-3, 3], scale: [0, 1] }, validation: null, pointCount: 9, sampleCount: 200 };
+    localStorage.setItem(`frha-calibration-${width}x${height}`, JSON.stringify(model));
+  });
+  await win.reload();
+  await win.getByRole("button", { name: /Start camera/ }).first().click();
+  const startBtn = win.getByRole("button", { name: "Start system-wide control" });
+  for (let i = 0; i < 80 && (await startBtn.isDisabled()); i++) await win.waitForTimeout(500);
+  // Without macOS permission the button stays off; the permission itself is tested by hand.
+  if (await startBtn.isDisabled()) check("system-wide dwell click", false, "button disabled (Accessibility permission or camera)");
+  else {
+    const before = (await win.evaluate(() => window.frhaDesktop.dryLog())).filter((l) => l[0] === "click").length;
+    await startBtn.click();
+    await win.waitForTimeout(6000);
+    const after = await win.evaluate(() => window.frhaDesktop.dryLog());
+    const clicks = after.filter((l) => l[0] === "click").length - before;
+    check("holding the gaze still moves the cursor and clicks exactly once", clicks === 1 && after.some((l) => l[0] === "move"), `${clicks} click(s)`);
+  }
 } catch (e) {
   check("unexpected error", false, String(e?.message ?? e));
 } finally {

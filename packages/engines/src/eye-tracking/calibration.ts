@@ -22,6 +22,11 @@ export interface CalibrationModel {
   validation: CalibrationQuality | null;
   pointCount: number;
   sampleCount: number;
+  /**
+   * Eye-closure level above which this person's eyes count as closed. Lids drop when looking
+   * down, so a fixed level would freeze the pointer near the bottom of the screen for some people.
+   */
+  closedAt?: number;
 }
 
 export interface CalibrationQuality {
@@ -64,6 +69,15 @@ export function validationPoints(width: number, height: number) {
   ].map((p) => ({ x: Math.round(p.x * width), y: Math.round(p.y * height) }));
 }
 
+/** Feature order from featureVector: h, v, h², v², hv, hL-hR, yaw, pitch, noseX, noseY, scale. */
+const STD_FLOOR = [0, 0, 0, 0, 0, 0, 0.05, 0.05, 0.03, 0.03, 0.01];
+const LAMBDAS = [0.3, 1, 3, 10, 30, 100];
+
+function quantile(xs: number[], q: number) {
+  const s = [...xs].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(q * s.length))] ?? 0;
+}
+
 /** Reduce each target's samples to robust per-feature medians plus a subset of raw samples. */
 function robust(samples: CalibrationSample[]) {
   const byTarget = new Map<string, CalibrationSample[]>();
@@ -76,7 +90,8 @@ function robust(samples: CalibrationSample[]) {
   const out: { target: { x: number; y: number }; vec: number[] }[] = [];
   for (const arr of byTarget.values()) {
     // drop frames with closed eyes
-    const open = arr.filter((s) => s.features.blink < 0.45);
+    const closed = Math.max(0.45, median(arr.map((s) => s.features.blink)) + 0.15);
+    const open = arr.filter((s) => s.features.blink < closed);
     const use = open.length >= 3 ? open : arr;
     const vecs = use.map((s) => featureVector(s.features));
     // keep raw rows close to the per-target median (trims saccades and blinks)
@@ -88,21 +103,64 @@ function robust(samples: CalibrationSample[]) {
   return out;
 }
 
-export function fitCalibration(samples: CalibrationSample[], screen: { width: number; height: number; dpr: number }, lambda = 1.0): CalibrationModel {
-  const rows = robust(samples);
-  const targets = new Set(rows.map((r) => `${r.target.x},${r.target.y}`));
-  if (targets.size < 4 || rows.length < 20) {
-    throw new Error("Not enough calibration data. Keep your face in view and look at each dot until it disappears.");
-  }
+type Row = { target: { x: number; y: number }; vec: number[] };
+
+function fitRows(rows: Row[], lambda: number) {
   const d = rows[0]!.vec.length;
   const mean = new Array<number>(d).fill(0);
   for (const r of rows) r.vec.forEach((v, j) => (mean[j]! += v / rows.length));
   const std = new Array<number>(d).fill(0);
   for (const r of rows) r.vec.forEach((v, j) => (std[j]! += (v - mean[j]!) ** 2 / rows.length));
-  for (let j = 0; j < d; j++) std[j] = Math.sqrt(std[j]!) || 1;
+  // The head is held still while calibrating, so its features barely vary. Without a floor that tiny
+  // spread is stretched to full scale and a small head movement later throws the pointer across the screen.
+  for (let j = 0; j < d; j++) std[j] = Math.max(Math.sqrt(std[j]!), STD_FLOOR[j] ?? 0) || 1;
   const X = rows.map((r) => [1, ...r.vec.map((v, j) => (v - mean[j]!) / std[j]!)]);
-  const wx = ridgeFit(X, rows.map((r) => r.target.x), lambda);
-  const wy = ridgeFit(X, rows.map((r) => r.target.y), lambda);
+  return {
+    mean,
+    std,
+    wx: ridgeFit(X, rows.map((r) => r.target.x), lambda),
+    wy: ridgeFit(X, rows.map((r) => r.target.y), lambda),
+  };
+}
+
+/** Pick the regularisation that best predicts dots the fit has not seen (leave one dot out). */
+function chooseLambda(rows: Row[]): number {
+  const id = (r: Row) => `${r.target.x},${r.target.y}`;
+  const ids = [...new Set(rows.map(id))];
+  if (ids.length < 5) return 1;
+  let best = 1;
+  let bestErr = Infinity;
+  for (const lambda of LAMBDAS) {
+    let sum = 0;
+    for (const k of ids) {
+      const test = rows.filter((r) => id(r) === k);
+      const m = fitRows(rows.filter((r) => id(r) !== k), lambda);
+      const est = test.map((r) => project(m, r.vec));
+      const t = test[0]!.target;
+      sum += Math.hypot(median(est.map((e) => e.x)) - t.x, median(est.map((e) => e.y)) - t.y);
+    }
+    if (sum < bestErr) {
+      bestErr = sum;
+      best = lambda;
+    }
+  }
+  return best;
+}
+
+function project(m: Pick<CalibrationModel, "mean" | "std" | "wx" | "wy">, v: number[]) {
+  const z = [1, ...v.map((x, j) => (x - m.mean[j]!) / m.std[j]!)];
+  return { x: dot(z, m.wx), y: dot(z, m.wy) };
+}
+
+/** Fit gaze → screen. Without an explicit lambda, the best one for this person's data is chosen. */
+export function fitCalibration(samples: CalibrationSample[], screen: { width: number; height: number; dpr: number }, lambdaOpt?: number): CalibrationModel {
+  const rows = robust(samples);
+  const targets = new Set(rows.map((r) => `${r.target.x},${r.target.y}`));
+  if (targets.size < 4 || rows.length < 20) {
+    throw new Error("Not enough calibration data. Keep your face in view and look at each dot until it disappears.");
+  }
+  const lambda = lambdaOpt ?? chooseLambda(rows);
+  const { mean, std, wx, wy } = fitRows(rows, lambda);
   const yaws = samples.map((s) => s.features.yaw);
   const pitches = samples.map((s) => s.features.pitch);
   const scales = samples.map((s) => s.features.scale);
@@ -120,20 +178,31 @@ export function fitCalibration(samples: CalibrationSample[], screen: { width: nu
     validation: null,
     pointCount: targets.size,
     sampleCount: rows.length,
+    closedAt: closedLevel(samples),
   };
 }
 
+/** Per-person closed-eye level: comfortably above this person's open-eye readings at every dot. */
+function closedLevel(samples: CalibrationSample[]) {
+  const byTarget = new Map<string, number[]>();
+  for (const s of samples) {
+    const k = `${s.target.x},${s.target.y}`;
+    byTarget.set(k, [...(byTarget.get(k) ?? []), s.features.blink]);
+  }
+  // The median per dot ignores blinks; the highest one is usually a bottom dot.
+  const open = quantile([...byTarget.values()].map((b) => median(b)), 0.9);
+  return Math.min(0.75, Math.max(0.5, open + 0.15));
+}
+
 export function predict(model: CalibrationModel, f: GazeFeatures): { x: number; y: number } {
-  const v = featureVector(f);
-  const z = [1, ...v.map((x, j) => (x - model.mean[j]!) / model.std[j]!)];
-  return { x: dot(z, model.wx), y: dot(z, model.wy) };
+  return project(model, featureVector(f));
 }
 
 /** Measure real error on held-out points. Thresholds are relative to screen size. */
 export function evaluate(model: CalibrationModel, samples: CalibrationSample[]): CalibrationQuality {
   const byTarget = new Map<string, CalibrationSample[]>();
   for (const s of samples) {
-    if (s.features.blink >= 0.45) continue;
+    if (s.features.blink >= (model.closedAt ?? 0.45)) continue;
     const k = `${s.target.x},${s.target.y}`;
     byTarget.set(k, [...(byTarget.get(k) ?? []), s]);
   }

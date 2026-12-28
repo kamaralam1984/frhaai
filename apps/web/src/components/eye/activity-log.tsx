@@ -18,12 +18,13 @@ const reasonText: Record<string, string> = {
 /** Event debugging: what each input asked for and what the dispatcher decided. No sensitive data is kept. */
 export function ActivityLog({ limit = 12, compact = false }: { limit?: number; compact?: boolean }) {
   const t = useTracking();
+  const { getLog, subscribeLog } = t;
   const [entries, setEntries] = useState<LogEntry[]>([]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- seed from the dispatcher's in-memory log
-    setEntries(t.getLog().slice(0, limit));
-    return t.subscribeLog((l) => setEntries((e) => [l, ...e].slice(0, limit)));
-  }, [t, limit]);
+    setEntries(getLog().slice(0, limit));
+    return subscribeLog((l) => setEntries((e) => [l, ...e].slice(0, limit)));
+  }, [getLog, subscribeLog, limit]);
 
   if (!entries.length) {
     return (

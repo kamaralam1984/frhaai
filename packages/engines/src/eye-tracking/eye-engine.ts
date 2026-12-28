@@ -125,7 +125,7 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
     const model = this.config.model;
     if (!model) return;
     const raw = predict(model, f);
-    const eyesClosed = f.blink > 0.5;
+    const eyesClosed = f.blink > (model.closedAt ?? 0.5);
     const confidence = this.confidence(f, model, eyesClosed);
     this.lastConfidence = confidence;
     // Hold the cursor still while eyes are closed (blinks shouldn't fling it).
@@ -153,12 +153,12 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
 
   private confidence(f: GazeFeatures, m: CalibrationModel, eyesClosed: boolean) {
     if (eyesClosed) return 0;
-    const out = (v: number, [lo, hi]: [number, number], pad: number) => {
-      const span = Math.max(hi - lo, 1e-3);
+    // `min`: someone who kept perfectly still while calibrating must still be allowed normal small movements.
+    const out = (v: number, [lo, hi]: [number, number], pad: number, min: number) => {
       const d = v < lo ? lo - v : v > hi ? v - hi : 0;
-      return Math.min(d / (span * pad + 1e-3), 1);
+      return Math.min(d / Math.max((hi - lo) * pad, min), 1);
     };
-    const penalty = Math.max(out(f.yaw, m.pose.yaw, 1), out(f.pitch, m.pose.pitch, 1), out(f.scale, m.pose.scale, 1.5));
+    const penalty = Math.max(out(f.yaw, m.pose.yaw, 1, 0.2), out(f.pitch, m.pose.pitch, 1, 0.2), out(f.scale, m.pose.scale, 1.5, 0.03));
     return Math.max(0, 1 - penalty) * (1 - Math.min(f.blink, 0.5));
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "@frha/desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Frha AI desktop app: system-wide hands-free cursor control (Electron).",
   "main": "main.cjs",

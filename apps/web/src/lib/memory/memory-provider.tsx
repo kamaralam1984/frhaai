@@ -27,7 +27,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function MemoryProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const t = useTracking();
+  const { subscribeTranscript, announce } = useTracking();
   const [recording, setRecording] = useState(false);
   const [steps, setSteps] = useState<MacroStep[]>([]);
   const [macros, setMacros] = useState<Macro[]>([]);
@@ -74,13 +74,13 @@ export function MemoryProvider({ children }: { children: React.ReactNode }) {
 
   // Spoken macro phrases (only exact phrase matches; always confirmed before running).
   useEffect(() => {
-    return t.subscribeTranscript((tr) => {
+    return subscribeTranscript((tr) => {
       if (!tr.isFinal) return;
       const p = normalizePhrase(tr.text);
       const m = macrosRef.current.find((x) => x.phrase && normalizePhrase(x.phrase) === p);
       if (m) setPending(m);
     });
-  }, [t]);
+  }, [subscribeTranscript]);
 
   const run = useCallback(
     async (m: Macro) => {
@@ -95,19 +95,19 @@ export function MemoryProvider({ children }: { children: React.ReactNode }) {
           if (step.label) {
             const el = findByLabel(step.label, step.tag);
             if (!el) {
-              t.announce(`Couldn't find “${step.label}”. Stopped the routine.`);
+              announce(`Couldn't find “${step.label}”. Stopped the routine.`);
               return;
             }
             activate(el);
             await wait(500);
           }
         }
-        t.announce(`Done: ${m.name}`);
+        announce(`Done: ${m.name}`);
       } finally {
         setRunning(null);
       }
     },
-    [router, t],
+    [router, announce],
   );
 
   const value = useMemo<MemoryCtx>(
@@ -151,7 +151,7 @@ export function MemoryProvider({ children }: { children: React.ReactNode }) {
               saveMacros(next);
               setRecording(false);
               setSteps([]);
-              t.announce(`Saved routine “${m.name}”`);
+              announce(`Saved routine “${m.name}”`);
             }}
           >
             <p className="mr-auto text-sm font-medium text-fg" aria-live="polite">

@@ -3,7 +3,8 @@
 import { useEffect, useRef } from "react";
 import { DwellSelector, GlidePointer, TargetIndex, activate, findSnapTarget } from "@frha/engines/actions";
 import { useTracking } from "@/lib/engines/tracking-provider";
-import { recordConfirmed } from "@/lib/engines/calibration-store";
+import { isPreciseTarget, recordConfirmed } from "@/lib/engines/calibration-store";
+import { gazeToViewport } from "@/lib/engines/gaze-space";
 
 /**
  * Gaze pointer for the whole app shell. Snaps to nearby controls, fills a ring while you
@@ -20,6 +21,11 @@ export function GazeCursor() {
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+  // A ref: refining the calibration must not restart the pointer (that would re-arm the control just clicked).
+  const calRef = useRef(calibration);
+  useEffect(() => {
+    calRef.current = calibration;
+  }, [calibration]);
   const cornerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -53,8 +59,9 @@ export function GazeCursor() {
     const startedAt = performance.now();
     let lastReminder = startedAt;
 
-    const unsub = subscribeGaze((g) => {
+    const unsub = subscribeGaze((gaze) => {
       const now = performance.now();
+      const g = { ...gaze, ...gazeToViewport(calRef.current?.screen, gaze.x, gaze.y) };
       lowConfidence = g.confidence < 0.35;
       if (inputs.fatigueMinutes > 0 && now - lastReminder > inputs.fatigueMinutes * 60_000) {
         lastReminder = now;
@@ -88,8 +95,8 @@ export function GazeCursor() {
       if (st.selected) {
         activate(st.selected);
         const r = st.selected.getBoundingClientRect();
-        if (calibration && lastFeatures.current) {
-          const refit = recordConfirmed({ target: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, features: lastFeatures.current }, calibration);
+        if (calRef.current && lastFeatures.current && isPreciseTarget(r)) {
+          const refit = recordConfirmed({ target: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, features: lastFeatures.current }, calRef.current);
           if (refit) setCalibration(refit);
         }
       }
@@ -113,7 +120,7 @@ export function GazeCursor() {
       window.removeEventListener("resize", invalidate);
       setHighlight(null);
     };
-  }, [eyeControl, settings.dwellMs, settings.snapRadius, subscribeGaze, calibration, setCalibration, lastFeatures, inputs.restCorner, inputs.fatigueMinutes, dispatch, announce]);
+  }, [eyeControl, settings.dwellMs, settings.snapRadius, subscribeGaze, setCalibration, lastFeatures, inputs.restCorner, inputs.fatigueMinutes, dispatch, announce]);
 
   if (!eyeControl) return null;
   const s = settings.cursorSize;

@@ -5,70 +5,47 @@ import { Monitor, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GlidePointer } from "@frha/engines/actions";
+import type { FrhaDesktop } from "@/lib/engines/desktop-bridge";
+import { gazeToScreen } from "@/lib/engines/gaze-space";
 import { useTracking } from "@/lib/engines/tracking-provider";
 
-interface FrhaDesktop {
-  version: string;
-  platform: string;
-  screen: () => Promise<{ width: number; height: number; scaleFactor: number }>;
-  accessibility: (prompt: boolean) => Promise<boolean>;
-  moveCursor: (x: number, y: number) => void;
-  click: () => Promise<boolean>;
-  fullscreen: (on: boolean) => Promise<boolean>;
-  onStop: (cb: () => void) => () => void;
-}
-
-declare global {
-  interface Window {
-    frhaDesktop?: FrhaDesktop;
-  }
-}
-
 /**
- * Only shown inside the Frha AI desktop app. Moves the real OS cursor with gaze and clicks
- * after a steady dwell (or a long blink), so other applications can be used hands-free.
+ * Desktop app only. Moves the real OS cursor with gaze and clicks after a steady dwell (or a long
+ * blink). Lives in the app layout so control keeps working whichever Frha page is open.
  */
-export function SystemControl() {
-  const t = useTracking();
-  const [desktop, setDesktop] = useState<FrhaDesktop | null>(null);
-  const [trusted, setTrusted] = useState<boolean | null>(null);
-  const [on, setOn] = useState(false);
-  const [dwellMs, setDwellMs] = useState(1200);
-  const onRef = useRef(on);
+export function SystemControlRunner() {
+  const { systemControl, setSystemControl, emergencyStop, subscribeGaze, subscribeBlinkGesture, calibration, paused, inputs, settings } = useTracking();
+  const live = useRef({ paused, blinkInput: inputs.blink.enabled, dwellMs: settings.systemDwellMs, screen: calibration?.screen });
   useEffect(() => {
-    onRef.current = on;
-  }, [on]);
+    live.current = { paused, blinkInput: inputs.blink.enabled, dwellMs: settings.systemDwellMs, screen: calibration?.screen };
+  }, [paused, inputs.blink.enabled, settings.systemDwellMs, calibration]);
 
-  useEffect(() => {
-    if (!window.frhaDesktop) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- detect the desktop bridge once
-    setDesktop(window.frhaDesktop);
-    void window.frhaDesktop.accessibility(false).then(setTrusted);
-    return window.frhaDesktop.onStop(() => {
-      setOn(false);
-      t.emergencyStop();
-    });
-  }, [t]);
+  useEffect(
+    () =>
+      window.frhaDesktop?.onStop(() => {
+        setSystemControl(false);
+        emergencyStop();
+      }),
+    [setSystemControl, emergencyStop],
+  );
 
-  // Gaze → OS cursor, steady dwell → click.
+  // Only stable functions here: anything that changes with engine status would restart the dwell timer.
   useEffect(() => {
-    if (!desktop || !on) return;
+    const desktop = window.frhaDesktop;
+    if (!desktop || !systemControl) return;
     let anchor: { x: number; y: number; since: number } | null = null;
     let lastClick = 0;
     let armed = true;
     let last = 0;
     const glide = new GlidePointer();
-    // Calibrated in full screen: gaze is already in display coordinates, wherever this window is now.
-    const cal = t.calibration?.screen;
-    const fullScreen = !!cal && Math.abs(cal.width - window.screen.width) < 20 && window.screen.height - cal.height < 60;
-    const toScreen = (x: number, y: number) =>
-      fullScreen
-        ? { x, y: y + window.screen.height - cal.height }
-        : { x: window.screenX + x, y: window.screenY + (window.outerHeight - window.innerHeight) + y };
-    const unGaze = t.subscribeGaze((g) => {
-      if (t.paused || g.confidence < 0.35) return;
+    const unGaze = subscribeGaze((g) => {
+      const { paused: isPaused, dwellMs, screen } = live.current;
+      if (isPaused || g.confidence < 0.35) {
+        anchor = null; // time spent paused or looking away is not dwelling
+        return;
+      }
       const now = performance.now();
-      const p = toScreen(g.x, g.y);
+      const p = gazeToScreen(screen, g.x, g.y);
       if (now - last > 33) {
         last = now;
         const s = glide.step(p, now);
@@ -85,20 +62,46 @@ export function SystemControl() {
         void desktop.click();
       }
     });
-    const unBlink = t.subscribeBlinkGesture((b) => {
-      if (b.gesture === "long-blink" && onRef.current && !t.paused) void desktop.click();
+    const unBlink = subscribeBlinkGesture((b) => {
+      // With blink gestures on, the dispatcher performs the user's own mapping; don't click twice.
+      if (b.gesture === "long-blink" && !live.current.blinkInput && !live.current.paused) void desktop.click();
     });
     return () => {
       unGaze();
       unBlink();
     };
-  }, [desktop, on, dwellMs, t]);
+  }, [systemControl, subscribeGaze, subscribeBlinkGesture]);
 
-  // Turn off if tracking stops.
+  return null;
+}
+
+/** The on/off panel. Shown only inside the Frha AI desktop app. */
+export function SystemControl() {
+  const t = useTracking();
+  const on = t.systemControl;
+  const dwellMs = t.settings.systemDwellMs;
+  const [desktop, setDesktop] = useState<FrhaDesktop | null>(null);
+  const [trusted, setTrusted] = useState<boolean | null>(null);
+
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- follow tracking state
-    if (t.phase !== "running") setOn(false);
-  }, [t.phase]);
+    if (!window.frhaDesktop) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- detect the desktop bridge once
+    setDesktop(window.frhaDesktop);
+    void window.frhaDesktop.accessibility(false).then(setTrusted);
+  }, []);
+
+  // Notice the permission as soon as it is switched on in System Settings.
+  useEffect(() => {
+    if (!desktop || trusted !== false) return;
+    const id = setInterval(() => void desktop.accessibility(false).then(setTrusted), 2000);
+    return () => clearInterval(id);
+  }, [desktop, trusted]);
+
+  const startSystem = async () => {
+    // Other apps must be reachable, so leave full screen first.
+    await desktop?.fullscreen(false).catch(() => false);
+    t.setSystemControl(true);
+  };
 
   if (!desktop) return null;
   const canStart = t.phase === "running" && !!t.calibration && trusted !== false;
@@ -116,22 +119,22 @@ export function SystemControl() {
           <div>
             <p className="text-fg">macOS needs your permission to let Frha AI click in other apps.</p>
             <Button size="sm" variant="secondary" className="mt-2" onClick={async () => setTrusted(await desktop.accessibility(true))}>Open permission prompt</Button>
-            <p className="mt-1 text-xs text-muted">System Settings → Privacy &amp; Security → Accessibility → turn on Frha AI, then restart the app.</p>
+            <p className="mt-1 text-xs text-muted">System Settings → Privacy &amp; Security → Accessibility → turn on Frha AI. This message disappears once it is on; if it stays, restart the app.</p>
           </div>
         </div>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-3">
         {on ? (
-          <Button variant="danger" onClick={() => setOn(false)}>Stop system-wide control</Button>
+          <Button variant="danger" onClick={() => t.setSystemControl(false)}>Stop system-wide control</Button>
         ) : (
-          <Button onClick={() => setOn(true)} disabled={!canStart}>Start system-wide control</Button>
+          <Button onClick={() => void startSystem()} disabled={!canStart}>Start system-wide control</Button>
         )}
         <Button variant="secondary" onClick={() => void desktop.fullscreen(true)}>Full screen (for calibration)</Button>
       </div>
       {!canStart && !on && <p className="mt-2 text-sm text-muted">{t.phase !== "running" ? "Start the camera first." : !t.calibration ? "Calibrate first, ideally in full screen so the pointer matches the whole screen." : ""}</p>}
       <label className="mt-4 grid max-w-sm gap-1 text-sm">
         <span className="flex justify-between font-medium text-fg">Hold still to click <span className="tabular-nums text-muted">{(dwellMs / 1000).toFixed(1)} s</span></span>
-        <input type="range" min={600} max={3000} step={100} value={dwellMs} onChange={(e) => setDwellMs(Number(e.target.value))} className="accent-[var(--accent)]" />
+        <input type="range" min={600} max={3000} step={100} value={dwellMs} onChange={(e) => t.updateSettings({ systemDwellMs: Number(e.target.value) })} className="accent-[var(--accent)]" />
       </label>
     </section>
   );

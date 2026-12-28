@@ -45,16 +45,20 @@ export class ProviderUnavailable extends Error {
   }
 }
 
+/** A provider that never answers must not hold the request open. */
+const TIMEOUT_MS = 30_000;
+
 async function callProvider(kind: string, baseUrl: string | null, model: string, apiKey: string, prompt: string): Promise<{ text: string; tokens: number }> {
   if (kind === "gemini") {
     const url = `${baseUrl || "https://generativelanguage.googleapis.com/v1beta"}/models/${encodeURIComponent(model)}:generateContent`;
-    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, signal: AbortSignal.timeout(TIMEOUT_MS), body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
     if (!r.ok) throw new Error(`Gemini error ${r.status}`);
     const j = (await r.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[]; usageMetadata?: { totalTokenCount?: number } };
     return { text: j.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "", tokens: j.usageMetadata?.totalTokenCount ?? 0 };
   }
   const r = await fetch(`${baseUrl || "https://api.openai.com/v1"}/chat/completions`, {
     method: "POST",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], max_tokens: 400 }),
   });

@@ -14,6 +14,8 @@ import { VoiceEngine, VoskProvider, WebSpeechProvider, type SpeechProvider, type
 import { runAction, type AppAction } from "@/lib/engines/action-runner";
 import { isMeetingAction, isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
 import { ACTION_LABELS, defaultInputSettings, loadInputSettings, saveInputSettings, type InputSettings } from "@/lib/engines/input-settings";
+import { loadCalibration, removeCalibration, saveCalibration } from "@/lib/engines/calibration-store";
+import "@/lib/engines/desktop-bridge";
 import { startSosAlarm, stopSosAlarm } from "@/lib/engines/sos";
 import { speak } from "@/lib/speech";
 
@@ -33,31 +35,11 @@ export interface EyeSettings {
   /** Magnetic snap radius in px (0 = off) */
   snapRadius: number;
   cursorSize: number;
+  /** Desktop app: how long to hold still before a system-wide click */
+  systemDwellMs: number;
 }
 
-export const defaultEyeSettings: EyeSettings = { responsiveness: 0.45, dwellMs: 1000, snapRadius: 80, cursorSize: 36 };
-
-function calibrationKey() {
-  return `frha-calibration-${window.innerWidth}x${window.innerHeight}`;
-}
-
-export function loadCalibration(): CalibrationModel | null {
-  try {
-    const raw = localStorage.getItem(calibrationKey());
-    if (!raw) return null;
-    const m = JSON.parse(raw) as CalibrationModel;
-    return m.version === 1 ? m : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveCalibration(m: CalibrationModel | null) {
-  try {
-    if (m) localStorage.setItem(calibrationKey(), JSON.stringify(m));
-    else localStorage.removeItem(calibrationKey());
-  } catch {}
-}
+export const defaultEyeSettings: EyeSettings = { responsiveness: 0.45, dwellMs: 1000, snapRadius: 80, cursorSize: 36, systemDwellMs: 1200 };
 
 /** Tiny pub/sub hub kept in a ref so high-frequency data never re-renders React. */
 function useHub<T>() {
@@ -108,6 +90,9 @@ interface TrackingCtx {
   setCalibration: (m: CalibrationModel | null) => void;
   eyeControl: boolean;
   setEyeControl: (on: boolean) => void;
+  /** Desktop app: gaze is moving the real mouse pointer, in any app */
+  systemControl: boolean;
+  setSystemControl: (on: boolean) => void;
   settings: EyeSettings;
   updateSettings: (p: Partial<EyeSettings>) => void;
   lastFeatures: React.RefObject<GazeFeatures | null>;
@@ -181,6 +166,9 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
   const [voiceStatus, setVoiceStatus] = useState<EngineStatus | null>(null);
   const [calibration, setCalibrationState] = useState<CalibrationModel | null>(null);
   const [eyeControl, setEyeControlState] = useState(false);
+  const [systemControl, setSystemControlState] = useState(false);
+  const systemRef = useRef(false);
+  const calibrationRef = useRef<CalibrationModel | null>(null);
   const [settings, setSettings] = useState<EyeSettings>(defaultEyeSettings);
   const [inputs, setInputs] = useState<InputSettings>(defaultInputSettings);
   const [voicePhase, setVoicePhase] = useState<VoicePhase>("off");
@@ -193,6 +181,13 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     inputsRef.current = inputs;
   }, [inputs]);
+
+  useEffect(() => {
+    calibrationRef.current = calibration;
+  }, [calibration]);
+  useEffect(() => {
+    systemRef.current = systemControl;
+  }, [systemControl]);
 
   const announce = useCallback((text: string) => setLastAction({ text, at: Date.now() }), []);
 
@@ -233,6 +228,7 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
   // ---------- stop / emergency stop ----------
   const stopCamera = useCallback(async () => {
     setEyeControlState(false);
+    setSystemControlState(false);
     await handRef.current?.stop();
     await faceMoveRef.current?.stop();
     await blinkRef.current?.stop();
@@ -278,7 +274,16 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
       }
       if (action === "help") return announce("Try: scroll down, go back, click, open keyboard, stop. नीचे, वापस, रुको.");
       const label = { voice: "Voice", blink: "Blink", face: "Head", hand: "Hand", eye: "Eyes", keyboard: "Key", touch: "Touch" }[e.source];
-      const desk = (window as unknown as { frhaDesktop?: { shortcut?: (n: string) => Promise<boolean> } }).frhaDesktop;
+      const desk = window.frhaDesktop;
+      if (systemRef.current && desk) {
+        // System-wide control: act on whatever app is in front, not on Frha's own page.
+        const done = (p: Promise<boolean> | undefined, text: string) => void (p ?? Promise.resolve(false)).then((ok) => announce(`${label}: ${ok ? text : "Update the desktop app to use this"}`));
+        if (action === "click") return done(desk.click(), "Clicked");
+        if (action === "scroll-down") return done(desk.scroll?.(-6), "Scrolled down");
+        if (action === "scroll-up") return done(desk.scroll?.(6), "Scrolled up");
+        if (action === "back") return done(desk.shortcut?.("nav:back"), "Went back");
+        if (action === "forward") return done(desk.shortcut?.("nav:forward"), "Went forward");
+      }
       if (isMeetingAction(action) && desk?.shortcut) {
         // Desktop app: control the Zoom app with its own shortcuts. Leaving still needs two gestures.
         if (action === "leave-call") {
@@ -362,6 +367,7 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
               setPhase("error");
               setStream(null);
               setEyeControlState(false);
+              setSystemControlState(false);
               void handRef.current?.stop();
               void faceMoveRef.current?.stop();
               void blinkRef.current?.stop();
@@ -527,40 +533,46 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
   );
 
   // ---------- voice ----------
-  const startVoice = useCallback(async (): Promise<void> => {
-    setVoiceError(null);
-    setVoicePhase("starting");
+  /** The voice engine, wired up but not listening (typed commands need no microphone). */
+  const ensureVoice = useCallback(async (): Promise<VoiceEngine> => {
     providersRef.current ??= { web: new WebSpeechProvider(), vosk: new VoskProvider() };
     const inp = inputsRef.current;
     const provider = inp.voice.engine === "vosk" ? providersRef.current.vosk : providersRef.current.web;
     let v = voiceRef.current;
-    if (!v) {
-      v = new VoiceEngine();
-      voiceRef.current = v;
-      v.onStatus((s) => {
-        setVoiceStatus(s);
-        if (s.state === "error") {
-          setVoicePhase("error");
-          setVoiceError(s.error?.message ?? "Voice recognition stopped.");
-        } else if (s.state === "running") {
-          setVoicePhase(s.detail?.listening === "listening" ? "listening" : "starting");
-        } else if (s.state === "stopped" || s.state === "idle") {
-          setVoicePhase("off");
-        }
-      });
-      v.onTranscript(transcriptHub.emit);
-      v.onCommand((c) => {
-        voiceCmdHub.emit(c);
-        if (c.decision === "confirm") announce(`Did you mean “${c.match.phrase}”? Say yes or no · हाँ या नहीं`);
-      });
-      v.onEvent((e) => {
-        if (inputsRef.current.voice.enabled) routeEvent(e);
-      });
-      await v.init({ provider, lang: inp.voice.lang, threshold: inp.voice.threshold });
-    } else {
-      await v.setProvider(provider);
-      await v.setLang(inp.voice.lang);
-    }
+    if (v) return v;
+    v = new VoiceEngine();
+    voiceRef.current = v;
+    v.onStatus((s) => {
+      setVoiceStatus(s);
+      if (s.state === "error") {
+        setVoicePhase("error");
+        setVoiceError(s.error?.message ?? "Voice recognition stopped.");
+      } else if (s.state === "running") {
+        setVoicePhase(s.detail?.listening === "listening" ? "listening" : "starting");
+      } else if (s.state === "stopped" || s.state === "idle") {
+        setVoicePhase("off");
+      }
+    });
+    v.onTranscript(transcriptHub.emit);
+    v.onCommand((c) => {
+      voiceCmdHub.emit(c);
+      if (c.decision === "confirm") announce(`Did you mean “${c.match.phrase}”? Say yes or no · हाँ या नहीं`);
+    });
+    v.onEvent((e) => {
+      if (inputsRef.current.voice.enabled) routeEvent(e);
+    });
+    await v.init({ provider, lang: inp.voice.lang, threshold: inp.voice.threshold });
+    return v;
+  }, [transcriptHub.emit, voiceCmdHub, routeEvent, announce]);
+
+  const startVoice = useCallback(async (): Promise<void> => {
+    setVoiceError(null);
+    setVoicePhase("starting");
+    const v = await ensureVoice();
+    const inp = inputsRef.current;
+    const p = providersRef.current!;
+    await v.setProvider(inp.voice.engine === "vosk" ? p.vosk : p.web);
+    await v.setLang(inp.voice.lang);
     try {
       if (v.getStatus().state === "error") {
         await v.dispose();
@@ -572,14 +584,12 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
       setVoicePhase("error");
       setVoiceError((err as Error).message);
     }
-  }, [transcriptHub.emit, voiceCmdHub, routeEvent, announce]);
+  }, [ensureVoice]);
   useEffect(() => {
     startVoiceRef.current = startVoice;
   }, [startVoice]);
 
-  const typeCommand = useCallback((text: string) => {
-    voiceRef.current?.handleText(text);
-  }, []);
+  const typeCommand = useCallback((text: string) => void ensureVoice().then((v) => v.handleText(text)), [ensureVoice]);
 
   // ---------- global keys + lifecycle ----------
   useEffect(() => {
@@ -591,6 +601,32 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [phase, voicePhase, sosActive, emergencyStop, cancelSos]);
+
+  // Hands-free users don't touch the mouse or keyboard, so the screen would dim and lock mid-use.
+  useEffect(() => {
+    if (phase !== "running") return;
+    let lock: WakeLockSentinel | null = null;
+    let done = false;
+    const request = async () => {
+      if (done || document.hidden || (lock && !lock.released)) return;
+      try {
+        const l = await navigator.wakeLock?.request("screen");
+        if (done) void l?.release();
+        else lock = l ?? null;
+      } catch {
+        /* not supported or battery saver: the device's own setting applies */
+      }
+    };
+    void request();
+    void window.frhaDesktop?.keepAwake?.(true);
+    document.addEventListener("visibilitychange", request);
+    return () => {
+      done = true;
+      document.removeEventListener("visibilitychange", request);
+      void lock?.release().catch(() => {});
+      void window.frhaDesktop?.keepAwake?.(false);
+    };
+  }, [phase]);
 
   useEffect(() => {
     const onVis = () => {
@@ -621,13 +657,55 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
 
   // ---------- settings ----------
   const setCalibration = useCallback((m: CalibrationModel | null) => {
-    saveCalibration(m);
+    if (m) saveCalibration(m);
+    else if (calibrationRef.current) removeCalibration(calibrationRef.current.screen);
+    calibrationRef.current = m;
     setCalibrationState(m);
     eyeRef.current?.setModel(m);
-    if (!m) setEyeControlState(false);
+    if (!m) {
+      setEyeControlState(false);
+      setSystemControlState(false);
+    }
   }, []);
 
-  const setEyeControl = useCallback((on: boolean) => setEyeControlState(on && phase === "running" && !!calibration), [phase, calibration]);
+  // Rotating a phone or resizing the window changes where things are: use the calibration made for the
+  // new size, or say plainly that one is needed instead of pointing at the wrong place.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onResize = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const prev = calibrationRef.current;
+        const next = loadCalibration();
+        if (prev?.createdAt === next?.createdAt && prev?.screen.width === next?.screen.width && prev?.screen.height === next?.screen.height) return;
+        calibrationRef.current = next;
+        setCalibrationState(next);
+        eyeRef.current?.setModel(next);
+        if (!next && prev) {
+          setEyeControlState((on) => {
+            if (on) announce("The screen size or rotation changed. Turn it back, or calibrate again for this size.");
+            return false;
+          });
+        }
+      }, 300);
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [announce]);
+
+  const canControl = phase === "running" && !!calibration;
+  // Only one pointer at a time: otherwise a single dwell clicks twice in Frha's own window.
+  const setEyeControl = useCallback((on: boolean) => {
+    setEyeControlState(on && canControl);
+    if (on) setSystemControlState(false);
+  }, [canControl]);
+  const setSystemControl = useCallback((on: boolean) => {
+    setSystemControlState(on && canControl && !!window.frhaDesktop);
+    if (on) setEyeControlState(false);
+  }, [canControl]);
 
   const updateSettings = useCallback((p: Partial<EyeSettings>) => {
     setSettings((prev) => {
@@ -660,12 +738,12 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
       subscribeFacePose: facePoseHub.subscribe, subscribeFaceGesture: faceGestureHub.subscribe,
       subscribeHandFrame: handFrameHub.subscribe, subscribeHandGesture: handGestureHub.subscribe,
       subscribeTranscript: transcriptHub.subscribe, subscribeVoiceCommand: voiceCmdHub.subscribe, subscribeLog: logHub.subscribe, getLog,
-      calibration, setCalibration, eyeControl, setEyeControl, settings, updateSettings, lastFeatures, recenterFace,
+      calibration, setCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, lastFeatures, recenterFace,
       inputs, updateInputs,
       voicePhase, voiceError, voiceProcessing: inputs.voice.engine === "vosk" ? "offline" : "cloud", startVoice, stopVoice, typeCommand,
       dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce,
     }),
-    [phase, error, loadingModel, devices, activeDevice, stream, facePresent, start, stopCamera, selectDevice, emergencyStop, cameraStatus, faceStatus, eyeStatus, blinkStatus, faceMoveStatus, handStatus, voiceStatus, frameHub.subscribe, featureHub.subscribe, gazeHub.subscribe, blinkSignalHub.subscribe, blinkGestureHub.subscribe, facePoseHub.subscribe, faceGestureHub.subscribe, handFrameHub.subscribe, handGestureHub.subscribe, transcriptHub.subscribe, voiceCmdHub.subscribe, logHub.subscribe, getLog, calibration, setCalibration, eyeControl, setEyeControl, settings, updateSettings, recenterFace, inputs, updateInputs, voicePhase, voiceError, startVoice, stopVoice, typeCommand, dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce],
+    [phase, error, loadingModel, devices, activeDevice, stream, facePresent, start, stopCamera, selectDevice, emergencyStop, cameraStatus, faceStatus, eyeStatus, blinkStatus, faceMoveStatus, handStatus, voiceStatus, frameHub.subscribe, featureHub.subscribe, gazeHub.subscribe, blinkSignalHub.subscribe, blinkGestureHub.subscribe, facePoseHub.subscribe, faceGestureHub.subscribe, handFrameHub.subscribe, handGestureHub.subscribe, transcriptHub.subscribe, voiceCmdHub.subscribe, logHub.subscribe, getLog, calibration, setCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, recenterFace, inputs, updateInputs, voicePhase, voiceError, startVoice, stopVoice, typeCommand, dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce],
   );
 
   return (

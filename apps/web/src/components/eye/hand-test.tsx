@@ -26,6 +26,7 @@ const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [
 
 export function HandTest() {
   const t = useTracking();
+  const { subscribeHandFrame, subscribeHandGesture } = t;
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [now, setNow] = useState<{ label?: string; score?: number; hand: boolean }>({ hand: false });
@@ -65,7 +66,7 @@ export function HandTest() {
         ctx.fill();
       }
     };
-    const a = t.subscribeHandFrame((f) => {
+    const a = subscribeHandFrame((f) => {
       draw(f);
       const n = performance.now();
       if (n - last.current > 150) {
@@ -74,12 +75,12 @@ export function HandTest() {
       }
     });
     let id = 0;
-    const b = t.subscribeHandGesture((g) => setLog((l) => [{ ...g, id: ++id }, ...l].slice(0, 10)));
+    const b = subscribeHandGesture((g) => setLog((l) => [{ ...g, id: ++id }, ...l].slice(0, 10)));
     return () => {
       a();
       b();
     };
-  }, [t]);
+  }, [subscribeHandFrame, subscribeHandGesture]);
 
   const h = t.inputs.hand;
   const set = (fn: (p: typeof h) => typeof h) => t.updateInputs((prev) => ({ ...prev, hand: fn(prev.hand) }));

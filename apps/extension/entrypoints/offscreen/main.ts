@@ -1,3 +1,4 @@
+import "../../src/quiet-logs";
 import { BlinkEngine } from "@frha/engines/blink";
 import { CameraEngine } from "@frha/engines/camera";
 import { EyeTrackingEngine } from "@frha/engines/eye-tracking";

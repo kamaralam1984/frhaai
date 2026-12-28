@@ -61,7 +61,10 @@ export class WebSpeechProvider implements SpeechProvider {
   private resultFns: ((r: SpeechResult) => void)[] = [];
   private errorFns: ((e: ProviderError) => void)[] = [];
   private stateFns: ((s: ProviderState) => void)[] = [];
-  private restarts = 0;
+  /** Sessions in a row that ended almost at once (a real problem, unlike ending after silence). */
+  private quickEnds = 0;
+  private startedAt = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
 
   isSupported() {
     return !!getSR();
@@ -91,13 +94,16 @@ export class WebSpeechProvider implements SpeechProvider {
     }
     this.stop();
     this.wanted = true;
-    this.restarts = 0;
+    this.quickEnds = 0;
     const rec = new Ctor();
     rec.lang = lang;
     rec.continuous = true;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
-    rec.onstart = () => this.state("listening");
+    rec.onstart = () => {
+      this.startedAt = Date.now();
+      this.state("listening");
+    };
     rec.onresult = (e) => {
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i]!;
@@ -119,17 +125,24 @@ export class WebSpeechProvider implements SpeechProvider {
       this.error({ code, message: messages[code] ?? messages.unknown! });
     };
     rec.onend = () => {
-      // Browsers end sessions after silence; keep listening while wanted.
-      if (this.wanted && this.restarts < 50) {
-        this.restarts++;
+      // Browsers end sessions after silence; keep listening for as long as the user wants, however
+      // quiet the room is. Give up only when sessions keep ending immediately.
+      this.quickEnds = Date.now() - this.startedAt < 1500 ? this.quickEnds + 1 : 0;
+      if (!this.wanted) return this.state("idle");
+      if (this.quickEnds > 20) {
+        this.wanted = false;
+        this.state("error");
+        this.error({ code: "unknown", message: "Speech recognition keeps stopping. Press Start listening to try again." });
+        return;
+      }
+      this.timer = setTimeout(() => {
+        if (!this.wanted || this.rec !== rec) return;
         try {
           rec.start();
         } catch {
           /* already starting */
         }
-      } else {
-        this.state("idle");
-      }
+      }, Math.min(this.quickEnds * 250, 3000));
     };
     this.rec = rec;
     this.state("starting");
@@ -143,6 +156,8 @@ export class WebSpeechProvider implements SpeechProvider {
 
   stop() {
     this.wanted = false;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
     if (this.rec) {
       this.rec.onend = null;
       try {
@@ -167,6 +182,8 @@ export class VoskProvider implements SpeechProvider {
   private errorFns: ((e: ProviderError) => void)[] = [];
   private stateFns: ((s: ProviderState) => void)[] = [];
   private cleanup: (() => void) | null = null;
+  /** Changes on every start/stop, so loading that finishes after "stop" never opens the microphone. */
+  private run = 0;
 
   constructor(private modelBaseUrl = "/models/vosk") {}
 
@@ -191,9 +208,11 @@ export class VoskProvider implements SpeechProvider {
 
   async start(lang: VoiceLang) {
     this.stop();
+    const run = this.run;
     this.state("starting");
     const modelUrl = `${this.modelBaseUrl}/${lang.startsWith("hi") ? "hi" : "en"}/model.tar.gz`;
     const head = await fetch(modelUrl, { method: "HEAD" }).catch(() => null);
+    if (run !== this.run) return;
     if (!head?.ok) {
       this.state("error");
       this.error({ code: "model-missing", message: "The offline speech model isn't installed on this server yet." });
@@ -210,7 +229,12 @@ export class VoskProvider implements SpeechProvider {
     }
     try {
       const model = await vosk.createModel(modelUrl);
+      if (run !== this.run) return model.terminate();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+      if (run !== this.run) {
+        stream.getTracks().forEach((t) => t.stop());
+        return model.terminate();
+      }
       const ctx = new AudioContext();
       const rec = new model.KaldiRecognizer(ctx.sampleRate);
       rec.on("result", (m) => m.result.text && this.resultFns.forEach((f) => f({ transcript: m.result.text!, confidence: 0.85, isFinal: true })));
@@ -241,6 +265,7 @@ export class VoskProvider implements SpeechProvider {
   }
 
   stop() {
+    this.run++;
     this.cleanup?.();
     this.cleanup = null;
     this.state("idle");

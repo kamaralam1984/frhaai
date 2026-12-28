@@ -1,3 +1,4 @@
+import "../../src/quiet-logs";
 import "../../src/ui.css";
 import { CameraEngine } from "@frha/engines/camera";
 import { EyeTrackingEngine, evaluate, fitCalibration, ninePointGrid, validationPoints, type CalibrationSample, type GazeFeatures } from "@frha/engines/eye-tracking";
@@ -30,7 +31,8 @@ $("start").onclick = async () => {
     await camera.start();
     video.srcObject = camera.getStream();
     await video.play();
-    await face.init({ wasmBaseUrl: chrome.runtime.getURL("/mediapipe/wasm"), modelUrl: chrome.runtime.getURL("/models/face_landmarker.task"), video });
+    // Calibrating again reuses the loaded model instead of loading another copy.
+    if (face.getStatus().state === "idle") await face.init({ wasmBaseUrl: chrome.runtime.getURL("/mediapipe/wasm"), modelUrl: chrome.runtime.getURL("/models/face_landmarker.task"), video });
     await face.start();
     await eye.init({ face, model: null });
     await eye.start();
@@ -74,6 +76,7 @@ $("go").onclick = async () => {
     const calib = await collect(ninePointGrid(W, H), "Calibrating");
     const model = fitCalibration(calib, { width: W, height: H, dpr: devicePixelRatio });
     const val = await collect(validationPoints(W, H), "Checking accuracy");
+    if (innerWidth !== W || innerHeight !== H) throw new Error("The window size changed. Keep it the same while calibrating.");
     model.validation = evaluate(model, val);
     await chrome.storage.local.set({ model });
     await chrome.runtime.sendMessage({ type: "calibration:saved" } satisfies Msg).catch(() => {});

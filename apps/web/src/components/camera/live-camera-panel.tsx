@@ -23,6 +23,7 @@ export const cameraErrorHelp: Record<string, string> = {
 
 export function LiveCameraPanel({ showOverlayToggle = true, className }: { showOverlayToggle?: boolean; className?: string }) {
   const t = useTracking();
+  const { subscribeFrame } = t;
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [overlay, setOverlay] = useState(true);
@@ -45,8 +46,8 @@ export function LiveCameraPanel({ showOverlayToggle = true, className }: { showO
       return;
     }
     const line = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#1769aa";
-    return t.subscribeFrame((f) => drawFaceOverlay(canvas, f, { line, point: "#ffffff" }));
-  }, [overlay, running, t]);
+    return subscribeFrame((f) => drawFaceOverlay(canvas, f, { line, point: "#ffffff" }));
+  }, [subscribeFrame, overlay, running]);
 
   return (
     <div className={cn("overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface shadow-card", className)}>

@@ -1,6 +1,6 @@
 // Frha AI desktop (Electron): runs the Frha AI app in a window and, in system-wide mode,
 // moves the real OS cursor and clicks using gaze — so any app (Word, the desktop, …) can be used.
-const { app, BrowserWindow, ipcMain, screen, session, systemPreferences, globalShortcut, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, screen, session, systemPreferences, globalShortcut, powerSaveBlocker, shell } = require("electron");
 const path = require("node:path");
 
 const APP_URL = process.env.FRHA_URL || "http://127.0.0.1:4317/control-studio";
@@ -52,6 +52,13 @@ function createWindow() {
       void shell.openExternal(url);
     }
   });
+  // A reload, crash or closed window ends tracking; let the display sleep again.
+  win.webContents.on("did-start-navigation", (d) => d.isMainFrame && !d.isSameDocument && keepAwake(false));
+  win.webContents.on("render-process-gone", () => keepAwake(false));
+  win.on("closed", () => {
+    keepAwake(false);
+    win = null;
+  });
   void win.loadURL(APP_URL);
 }
 
@@ -61,7 +68,7 @@ ipcMain.handle("frha:screen", () => {
 });
 
 ipcMain.handle("frha:accessibility", (_e, prompt) => {
-  if (process.platform !== "darwin") return true;
+  if (process.platform !== "darwin" || DRY_RUN) return true; // a dry run never touches the real cursor
   return systemPreferences.isTrustedAccessibilityClient(!!prompt);
 });
 
@@ -85,9 +92,47 @@ ipcMain.handle("frha:click", async () => {
   return true;
 });
 
-ipcMain.handle("frha:fullscreen", (_e, on) => {
-  win?.setFullScreen(!!on);
-  return win?.isFullScreen() ?? false;
+// Positive = up, negative = down. Clamped so a bad value can't fling the page.
+ipcMain.handle("frha:scroll", async (_e, steps) => {
+  if (typeof steps !== "number" || !Number.isFinite(steps) || steps === 0) return false;
+  const n = Math.max(-20, Math.min(20, Math.round(steps)));
+  if (DRY_RUN) {
+    dryLog.push(["scroll", n]);
+    return true;
+  }
+  const { mouse } = await input();
+  // One step in native units: Windows wheel notch, macOS pixels, X11 wheel click.
+  const amount = Math.abs(n) * ({ win32: 120, darwin: 80 }[process.platform] ?? 1);
+  await (n > 0 ? mouse.scrollUp(amount) : mouse.scrollDown(amount));
+  return true;
+});
+
+// Someone using only their eyes never touches the keyboard, so the display would go to sleep.
+let blocker = null;
+const keepAwake = (on) => {
+  if (on && blocker === null) blocker = powerSaveBlocker.start("prevent-display-sleep");
+  if (!on && blocker !== null) {
+    powerSaveBlocker.stop(blocker);
+    blocker = null;
+  }
+  return blocker !== null;
+};
+ipcMain.handle("frha:awake", (_e, on) => keepAwake(!!on));
+
+// Resolves once the (animated) change is finished, so window coordinates are right afterwards.
+ipcMain.handle("frha:fullscreen", async (_e, on) => {
+  if (!win) return false;
+  if (win.isFullScreen() !== !!on) {
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 2500);
+      win.once(on ? "enter-full-screen" : "leave-full-screen", () => {
+        clearTimeout(t);
+        resolve();
+      });
+      win.setFullScreen(!!on);
+    });
+  }
+  return win.isFullScreen();
 });
 
 // Zoom desktop app shortcuts (Zoom's own defaults). Only these names are accepted — no arbitrary keys.
@@ -98,6 +143,8 @@ const SHORTCUTS = {
     "zoom:raise-hand": ["LeftAlt", "Y"],
     "zoom:open-chat": ["LeftSuper", "LeftShift", "H"],
     "zoom:leave-call": ["LeftSuper", "W"],
+    "nav:back": ["LeftSuper", "LeftBracket"],
+    "nav:forward": ["LeftSuper", "RightBracket"],
   },
   other: {
     "zoom:mic-toggle": ["LeftAlt", "A"],
@@ -105,6 +152,8 @@ const SHORTCUTS = {
     "zoom:raise-hand": ["LeftAlt", "Y"],
     "zoom:open-chat": ["LeftAlt", "H"],
     "zoom:leave-call": ["LeftAlt", "Q"],
+    "nav:back": ["LeftAlt", "Left"],
+    "nav:forward": ["LeftAlt", "Right"],
   },
 };
 
@@ -124,7 +173,7 @@ ipcMain.handle("frha:shortcut", async (_e, name) => {
   return true;
 });
 
-ipcMain.handle("frha:dry-log", () => (DRY_RUN ? dryLog.slice(-50) : null));
+ipcMain.handle("frha:dry-log", () => (DRY_RUN ? dryLog.slice(-2000) : null));
 
 app.whenReady().then(() => {
   createWindow();

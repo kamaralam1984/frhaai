@@ -1,5 +1,5 @@
 import { defineBackground } from "wxt/utils/define-background";
-import { getModel, getSettings, isBlocked, isRestricted, type BrowserAction, type ExtStatus, type Msg } from "../src/messages";
+import { getModel, getSettings, isBlocked, isRestricted, type BrowserAction, type ExtSettings, type ExtStatus, type Msg } from "../src/messages";
 
 /**
  * Service worker: owns the offscreen document (camera + vision), relays gaze points to the
@@ -8,11 +8,18 @@ import { getModel, getSettings, isBlocked, isRestricted, type BrowserAction, typ
 export default defineBackground(() => {
   let status: ExtStatus = { state: "off", calibrated: false, facePresent: false };
   let activeTabId: number | null = null;
+  let activeTabUrl: string | undefined;
+  // Gaze arrives ~30 times a second; reading storage and the tab each time wastes CPU.
+  let settingsCache: Promise<ExtSettings> | null = null;
+  const cachedSettings = () => (settingsCache ??= getSettings());
   let offscreenReady: Promise<void> | null = null;
   let resolveReady: (() => void) | null = null;
 
   const setStatus = (p: Partial<ExtStatus>) => {
     status = { ...status, ...p };
+    // Hands-free users don't touch mouse or keyboard, so the display would switch off mid-use.
+    if (p.state === "running") chrome.power.requestKeepAwake("display");
+    else if (p.state === "off" || p.state === "error") chrome.power.releaseKeepAwake();
     void chrome.action.setBadgeText({ text: status.state === "running" ? "ON" : "" });
     void chrome.action.setBadgeBackgroundColor({ color: status.state === "error" ? "#d64545" : "#16845b" });
   };
@@ -58,6 +65,7 @@ export default defineBackground(() => {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     const prev = activeTabId;
     activeTabId = tab?.id ?? null;
+    activeTabUrl = tab?.url;
     if (prev !== null && prev !== activeTabId) await chrome.tabs.sendMessage(prev, { type: "content:hide" } satisfies Msg).catch(() => {});
   }
 
@@ -95,6 +103,9 @@ export default defineBackground(() => {
   });
   chrome.tabs.onActivated.addListener(() => void refreshActiveTab());
   chrome.windows.onFocusChanged.addListener(() => void refreshActiveTab());
+  chrome.tabs.onUpdated.addListener((id, change) => {
+    if (id === activeTabId && change.url) activeTabUrl = change.url;
+  });
   void refreshActiveTab();
 
   chrome.runtime.onMessage.addListener((msg: Msg, sender, reply) => {
@@ -118,14 +129,11 @@ export default defineBackground(() => {
         setStatus(msg.status);
         return false;
       case "offscreen:gaze": {
-        if (activeTabId === null) return false;
+        if (activeTabId === null || isRestricted(activeTabUrl)) return false;
         const tabId = activeTabId;
-        void getSettings().then((settings) =>
-          chrome.tabs.get(tabId).then((tab) => {
-            if (isRestricted(tab.url)) return;
-            return chrome.tabs.sendMessage(tabId, { type: "content:gaze", x: msg.x, y: msg.y, confidence: msg.confidence, screenW: msg.screenW, screenH: msg.screenH, settings } satisfies Msg);
-          }),
-        ).catch(() => {});
+        void cachedSettings()
+          .then((settings) => chrome.tabs.sendMessage(tabId, { type: "content:gaze", x: msg.x, y: msg.y, confidence: msg.confidence, screenW: msg.screenW, screenH: msg.screenH, settings } satisfies Msg))
+          .catch(() => {});
         return false;
       }
       case "content:browser":
@@ -149,6 +157,7 @@ export default defineBackground(() => {
   });
 
   chrome.storage.onChanged.addListener((changes) => {
+    if (changes.settings) settingsCache = null;
     if (changes.settings && status.state === "running") {
       void getSettings().then((settings) => chrome.runtime.sendMessage({ type: "offscreen:settings", settings } satisfies Msg).catch(() => {}));
     }

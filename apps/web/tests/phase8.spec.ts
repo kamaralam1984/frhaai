@@ -65,7 +65,7 @@ test("gesture settings warn about duplicated safety actions", async ({ page }) =
   await page.getByLabel("Very long eye closure").selectOption("sos");
   await page.getByLabel("Double blink").selectOption("sos");
   await expect(page.getByRole("heading", { name: "Check these settings" })).toBeVisible();
-  await expect(page.getByText(/Emergency alert” is assigned to 2 gestures/)).toBeVisible();
+  await expect(page.getByText(/Emergency alert.*” is assigned to 2 gestures/)).toBeVisible();
   await page.getByRole("button", { name: /Reset all gestures/ }).click();
   await expect(page.getByRole("heading", { name: "No conflicts" })).toBeVisible();
 });

@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { ActionToast } from "@/components/eye/action-toast";
 import { ConfirmDialog, PausedBanner, SosOverlay } from "@/components/eye/interaction-overlays";
+import { SystemControlRunner } from "@/components/desktop/system-control";
+import { AccountNote } from "@/components/app/account-note";
 import { GazeCursor } from "@/components/eye/gaze-cursor";
 import { TrackingStopButton } from "@/components/eye/tracking-stop-button";
 import { TrackingProvider } from "@/lib/engines/tracking-provider";
@@ -25,8 +27,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <AppNavList />
         </nav>
         <div className="border-t border-line p-4 text-sm text-muted">
-          <p className="font-medium text-fg">Guest mode</p>
-          <p className="mt-1 leading-relaxed">Settings are saved in this browser only.</p>
+          <AccountNote />
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
@@ -49,6 +50,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </div>
     </div>
     <GazeCursor />
+    <SystemControlRunner />
     <TrackingStopButton />
     <ActionToast />
     <PausedBanner />

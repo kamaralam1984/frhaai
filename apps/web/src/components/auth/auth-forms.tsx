@@ -7,6 +7,7 @@ import { CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { authClient } from "@/lib/auth-client";
+import { safeNext } from "@/lib/safe-next";
 
 function Shell({ title, description, children, footer }: { title: string; description: string; children: React.ReactNode; footer?: React.ReactNode }) {
   return (
@@ -67,7 +68,7 @@ export function LoginForm() {
           const { error } = await authClient.signIn.email({ email: String(f.get("email")), password: String(f.get("password")) });
           setLoading(false);
           if (error) return setError(error.status === 403 ? "Please verify your email first. Check your inbox for the link." : friendly(error.message));
-          router.push(params.get("next") || "/account");
+          router.push(safeNext(params.get("next"), location.origin));
           router.refresh();
         }}
       >

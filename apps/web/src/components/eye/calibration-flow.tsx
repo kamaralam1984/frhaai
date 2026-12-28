@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 type Step = "intro" | "setup" | "run" | "result" | "failed";
 const SETTLE_MS = 650;
 const COLLECT_MS = 1100;
+const RESIZED = "The screen size or rotation changed while calibrating. Keep the device still in one position and try again.";
 
 interface SetupState {
   face: boolean;
@@ -31,18 +32,18 @@ interface SetupState {
 }
 
 function useSetupCheck(active: boolean): SetupState {
-  const t = useTracking();
+  const { stream, subscribeFrame } = useTracking();
   const [s, setS] = useState<SetupState>({ face: false, centred: false, distance: "ok", light: "unknown" });
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const video = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
-    if (!active || !t.stream) return;
+    if (!active || !stream) return;
     video.current ??= document.createElement("video");
     const v = video.current;
     v.muted = true;
     v.playsInline = true;
-    v.srcObject = t.stream;
+    v.srcObject = stream;
     void v.play().catch(() => {});
     canvas.current ??= document.createElement("canvas");
     const c = canvas.current;
@@ -50,7 +51,7 @@ function useSetupCheck(active: boolean): SetupState {
     c.height = 18;
     const ctx = c.getContext("2d", { willReadFrequently: true });
     let face = false, centred = false, distance: SetupState["distance"] = "ok";
-    const unsub = t.subscribeFrame((f) => {
+    const unsub = subscribeFrame((f) => {
       face = f.faceDetected;
       if (f.faceDetected) {
         const nose = f.landmarks[1]!;
@@ -76,7 +77,7 @@ function useSetupCheck(active: boolean): SetupState {
       unsub();
       clearInterval(timer);
     };
-  }, [active, t]);
+  }, [active, stream, subscribeFrame]);
 
   return s;
 }
@@ -98,6 +99,8 @@ function Check({ ok, label, hint }: { ok: boolean; label: string; hint?: string 
 
 export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => void }) {
   const t = useTracking();
+  const { subscribeFeatures } = t;
+  const samples = useRef<CalibrationSample[]>([]);
   const [step, setStep] = useState<Step>("intro");
   const [quick, setQuick] = useState(false);
   const [dot, setDot] = useState<{ x: number; y: number; collecting: boolean; index: number; total: number; validating: boolean } | null>(null);
@@ -109,11 +112,11 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
   const cancelled = useRef(false);
 
   useEffect(() => {
-    return t.subscribeFeatures((f) => {
+    return subscribeFeatures((f) => {
       const c = collecting.current;
       if (c) c.buf.push({ target: c.target, features: f });
     });
-  }, [t]);
+  }, [subscribeFeatures]);
 
   // Emergency stop or camera loss aborts calibration.
   useEffect(() => {
@@ -152,13 +155,15 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
     try {
       const calib = await collectAt(quick ? fivePointGrid(W, H) : ninePointGrid(W, H), false);
       const m = fitCalibration(calib, { width: W, height: H, dpr: window.devicePixelRatio || 1 });
+      if (window.innerWidth !== W || Math.abs(window.innerHeight - H) > H * 0.02) throw new Error(RESIZED);
       const val = await collectAt(validationPoints(W, H), true);
       const q = evaluate(m, val);
+      if (window.innerWidth !== W || Math.abs(window.innerHeight - H) > H * 0.02) throw new Error(RESIZED);
       m.validation = q;
       setDot(null);
       setModel(m);
       setQuality(q);
-      saveBaseSamples(calib);
+      samples.current = calib;
       setStep("result");
     } catch (err) {
       setDot(null);
@@ -288,6 +293,7 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
             <Button
               size="lg"
               onClick={() => {
+                saveBaseSamples(samples.current, model.screen);
                 t.setCalibration(model);
                 onDone?.(model);
               }}

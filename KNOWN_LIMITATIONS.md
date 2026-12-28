@@ -20,8 +20,9 @@
 - **Desktop app:** Electron (not Tauri). Tested in dry-run mode only — the real cursor wasn't moved in automation, and clicking other apps on macOS needs the user to grant Accessibility permission. Not code-signed. Calibrate in full screen for the pointer to match the whole screen; multi-monitor setups use the primary display only.
 - **Deployment:** Docker files are written but weren't built on the dev machine (no Docker there). Real SMTP delivery not tested (file-log mode used in tests).
 - Billing for organisation plans isn't integrated (plan is set manually by admins).
-- CSP header not yet set; rate limiting is in-memory (single instance).
-- Calibration is per screen size; resizing the window requires recalibrating.
+- The Content-Security-Policy still allows inline scripts (needed by Next.js static pages); rate limiting is in-memory (single instance).
+- Calibration is per screen size. Small changes (a phone's address bar) keep it; rotating the phone or resizing the window a lot needs a calibration for that size.
+- The calibration improvements of 2026-12-28 (head-movement tolerance, automatic regularisation, per-person eyelid level) were verified with synthetic data only, not with real eyes. Calibrations saved before then should be redone.
 - App chrome is English; tiles, keyboard and voice are bilingual.
 - Privacy and Terms are drafts pending legal review.
 - The project path contains spaces; all scripts quote paths.

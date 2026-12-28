@@ -2,9 +2,11 @@
  * - Static assets (/_next/static, images, icons): cache-first (they are content-hashed).
  * - Vision models + wasm: cached after first use so eye control starts faster next time.
  * - Pages: network-first, falling back to the cached copy, then to /offline.
- * No API responses or personal data are cached. */
-const VERSION = "frha-v1";
+ * No API responses or personal data are cached; account and admin pages always need the network. */
+const VERSION = "frha-v2";
 const CORE = ["/offline", "/communicate", "/eye-keyboard", "/dashboard", "/manifest.webmanifest", "/icons/icon-192.png"];
+
+const PRIVATE = /^\/(account|admin|login|register|forgot-password|reset-password)(\/|$)/;
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
@@ -43,6 +45,10 @@ self.addEventListener("fetch", (e) => {
   }
 
   if (req.mode === "navigate") {
+    if (PRIVATE.test(url.pathname)) {
+      e.respondWith(fetch(req).catch(() => caches.match("/offline")));
+      return;
+    }
     e.respondWith(
       fetch(req)
         .then((res) => {

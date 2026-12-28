@@ -45,24 +45,25 @@ function Meter({ label, value, limit }: { label: string; value: number; limit: n
 
 export function FaceTest() {
   const t = useTracking();
+  const { subscribeFacePose, subscribeFaceGesture } = t;
   const [pose, setPose] = useState<{ yaw: number; pitch: number; roll: number; jaw: number; smile: number } | null>(null);
   const [log, setLog] = useState<(FaceGestureEmit & { id: number })[]>([]);
   const last = useRef(0);
 
   useEffect(() => {
-    const a = t.subscribeFacePose((p) => {
+    const a = subscribeFacePose((p) => {
       const now = performance.now();
       if (now - last.current < 100) return;
       last.current = now;
       setPose(p.offsets ? { ...p.offsets, jaw: p.jawOpen, smile: p.smile } : null);
     });
     let id = 0;
-    const b = t.subscribeFaceGesture((g) => setLog((l) => [{ ...g, id: ++id }, ...l].slice(0, 10)));
+    const b = subscribeFaceGesture((g) => setLog((l) => [{ ...g, id: ++id }, ...l].slice(0, 10)));
     return () => {
       a();
       b();
     };
-  }, [t]);
+  }, [subscribeFacePose, subscribeFaceGesture]);
 
   const f = t.inputs.face;
   const c = f.config;
