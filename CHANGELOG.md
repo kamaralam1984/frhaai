@@ -13,7 +13,7 @@ All notable changes. Dates are YYYY-MM-DD.
 
 ### Added
 - The screen stays awake while tracking (web, extension, desktop).
-- Content-Security-Policy header; vision models are cached by browsers and Cloudflare.
+- Content-Security-Policy header; vision models are cached by browsers.
 - Extension 0.2.0: less work per gaze update, "power" permission, harmless MediaPipe messages no longer appear under Errors.
 
 ## [1.0.1-beta] — 2026-12-27 — Responsive polish
