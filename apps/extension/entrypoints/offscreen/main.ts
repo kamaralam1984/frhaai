@@ -1,7 +1,7 @@
 import "../../src/quiet-logs";
 import { BlinkEngine } from "@frha/engines/blink";
 import { CameraEngine } from "@frha/engines/camera";
-import { EyeTrackingEngine } from "@frha/engines/eye-tracking";
+import { EyeTrackingEngine, recenter, type CalibrationSample } from "@frha/engines/eye-tracking";
 import { FaceEngine } from "@frha/engines/face";
 import { FaceMovementEngine } from "@frha/engines/face-movement";
 import type { Msg } from "../../src/messages";
@@ -21,6 +21,7 @@ let eye: EyeTrackingEngine | null = null;
 let blink: BlinkEngine | null = null;
 let head: FaceMovementEngine | null = null;
 let lastSent = 0;
+let measuring: CalibrationSample[] | null = null;
 const ticker = new Worker(chrome.runtime.getURL("/tick-worker.js"));
 ticker.onmessage = () => face?.step();
 
@@ -61,6 +62,10 @@ async function start(msg: Extract<Msg, { type: "offscreen:start" }>) {
 
     eye ??= new EyeTrackingEngine();
     if (eye.getStatus().state === "idle") {
+      eye.onFeatures((f) => {
+        const m = eye!.getModel();
+        if (m) measuring?.push({ target: { x: m.screen.width / 2, y: m.screen.height / 2 }, features: f });
+      });
       eye.onGaze((g) => {
         const now = performance.now();
         if (now - lastSent < 30) return; // ~30 Hz to the page
@@ -114,7 +119,29 @@ async function stop() {
   video.srcObject = null;
 }
 
-chrome.runtime.onMessage.addListener((msg: Msg) => {
+/** The person looks at the middle of the window for a moment; shift the pointer to match. */
+async function fixCentre(): Promise<{ ok: boolean; message: string }> {
+  const model = eye?.getModel();
+  if (!eye || !model || eye.getStatus().state !== "running") return { ok: false, message: "Start eye control first." };
+  measuring = [];
+  await new Promise((r) => setTimeout(r, 1300));
+  const samples = measuring;
+  measuring = null;
+  try {
+    const next = recenter(model, samples);
+    eye.setModel(next);
+    void send({ type: "calibration:update", model: next });
+    return { ok: true, message: "Pointer re-centred · ठीक हो गया" };
+  } catch (err) {
+    return { ok: false, message: (err as Error).message };
+  }
+}
+
+chrome.runtime.onMessage.addListener((msg: Msg, _sender, reply) => {
+  if (msg.type === "content:recenter") {
+    void fixCentre().then(reply);
+    return true;
+  }
   if (msg.type === "offscreen:start") void start(msg);
   if (msg.type === "offscreen:stop") void stop();
   if (msg.type === "offscreen:settings") eye?.setResponsiveness(msg.settings.responsiveness);

@@ -1,4 +1,5 @@
 import type { CalibrationModel } from "@frha/engines/eye-tracking";
+import { defaultGazeToolSettings, type AttentionData, type GazeToolSettings } from "@frha/engines/gaze-tools";
 
 export interface ExtSettings {
   dwellMs: number;
@@ -13,6 +14,8 @@ export interface ExtSettings {
   disabledSites: string[];
   /** "blink:wink-right" → "love", "head:smile" → "none"… Actions adapt to each site. */
   gestureActions: Record<string, string>;
+  /** Scroll by looking, keyboard, click menu… */
+  tools: GazeToolSettings;
 }
 
 export const BLINK_GESTURES = ["long-blink", "double-blink", "wink-left", "wink-right", "very-long-closure"] as const;
@@ -72,6 +75,7 @@ export const defaultSettings: ExtSettings = {
   blocklist: ["netbanking", "onlinesbi", "hdfcbank", "icicibank", "paypal.com", "paytm.com/payment", "accounts.google.com", "/login", "/signin", "/checkout"],
   disabledSites: [],
   gestureActions: defaultGestureActions,
+  tools: defaultGazeToolSettings,
 };
 
 export type RunState = "off" | "starting" | "running" | "error";
@@ -102,12 +106,18 @@ export type Msg =
   | { type: "content:gesture"; source: "blink" | "head"; gesture: string }
   | { type: "content:browser"; action: BrowserAction }
   | { type: "content:hide" }
+  | { type: "content:open-tab"; url: string }
+  | { type: "content:speak"; text: string }
+  /** Asks the offscreen document to measure where the person is looking (they look at the window's centre) */
+  | { type: "content:recenter" }
+  | { type: "content:start-recenter" }
+  | { type: "calibration:update"; model: CalibrationModel }
   | { type: "calibration:saved" };
 
 export async function getSettings(): Promise<ExtSettings> {
   const r = await chrome.storage.local.get("settings");
   const saved = r.settings as Partial<ExtSettings> | undefined;
-  return { ...defaultSettings, ...saved, gestureActions: { ...defaultGestureActions, ...saved?.gestureActions } };
+  return { ...defaultSettings, ...saved, gestureActions: { ...defaultGestureActions, ...saved?.gestureActions }, tools: { ...defaultGazeToolSettings, ...saved?.tools } };
 }
 
 export async function saveSettings(s: ExtSettings) {
@@ -130,4 +140,27 @@ export function isBlocked(url: string, s: ExtSettings) {
     if (s.disabledSites.includes(host)) return true;
   } catch {}
   return s.blocklist.some((b) => b && url.toLowerCase().includes(b.toLowerCase()));
+}
+
+// ---------- attention map (this device only) ----------
+const MAP_PREFIX = "attention:";
+const MAX_PAGES = 30;
+
+export async function loadAttention(page: string): Promise<AttentionData | null> {
+  const r = await chrome.storage.local.get(MAP_PREFIX + page);
+  return ((r[MAP_PREFIX + page] as { cells: AttentionData } | undefined)?.cells) ?? null;
+}
+
+export async function saveAttention(page: string, cells: AttentionData | null) {
+  if (!cells) return chrome.storage.local.remove(MAP_PREFIX + page);
+  await chrome.storage.local.set({ [MAP_PREFIX + page]: { at: Date.now(), cells } });
+  const all = Object.entries(await chrome.storage.local.get(null)).filter(([k]) => k.startsWith(MAP_PREFIX)) as [string, { at: number }][];
+  const old = all.sort((a, b) => b[1].at - a[1].at).slice(MAX_PAGES).map(([k]) => k);
+  if (old.length) await chrome.storage.local.remove(old);
+}
+
+export async function clearAttention() {
+  const keys = Object.keys(await chrome.storage.local.get(null)).filter((k) => k.startsWith(MAP_PREFIX));
+  await chrome.storage.local.remove(keys);
+  return keys.length;
 }

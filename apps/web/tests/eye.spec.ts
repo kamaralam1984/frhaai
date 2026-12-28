@@ -111,3 +111,43 @@ test("re-centre shifts the saved calibration to where the person is looking", as
   expect(offset.y).toBeCloseTo(-100, 0);
   await browser.close();
 });
+
+/** Someone looking steadily at one point (share of the window), whatever the camera shows. */
+async function lookingAt(fx: number, fy: number, tools: Record<string, boolean> = {}) {
+  const { browser, page } = await open("/control-studio");
+  await page.evaluate(([fx, fy, tools]) => {
+    const zero = Array(11).fill(0);
+    const [width, height] = [innerWidth, innerHeight];
+    const model = { version: 1, createdAt: 1, screen: { width, height, dpr: 1 }, mean: zero, std: Array(11).fill(1), wx: [width * fx, ...zero], wy: [height * fy, ...zero], lambda: 1, pose: { yaw: [-3, 3], pitch: [-3, 3], scale: [0, 1] }, validation: null, pointCount: 9, sampleCount: 200 };
+    localStorage.setItem(`frha-calibration-${width}x${height}`, JSON.stringify(model));
+    localStorage.setItem("frha-eye-settings", JSON.stringify({ tools }));
+  }, [fx, fy, tools] as const);
+  await page.reload();
+  await page.getByRole("button", { name: /Start camera/ }).first().click();
+  const on = page.getByRole("button", { name: "Turn on eye control" });
+  await expect(on).toBeEnabled({ timeout: 60_000 });
+  await on.click();
+  return { browser, page };
+}
+
+test("looking at the right edge opens the eye tools, unless switched off", async () => {
+  test.setTimeout(150_000);
+  const a = await lookingAt(0.999, 0.5);
+  await expect(a.page.locator("[data-frha-tools][data-panel]")).toHaveCount(1, { timeout: 15_000 });
+  await a.browser.close();
+  const b = await lookingAt(0.999, 0.5, { dock: false });
+  await b.page.waitForTimeout(4000);
+  await expect(b.page.locator("[data-frha-tools]")).toHaveCount(1);
+  await expect(b.page.locator("[data-frha-tools][data-panel]")).toHaveCount(0);
+  await b.browser.close();
+});
+
+test("looking near the bottom scrolls the page and turning eye control off removes the tools", async () => {
+  test.setTimeout(90_000);
+  const { browser, page } = await lookingAt(0.5, 0.97);
+  await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+  await expect.poll(() => page.evaluate(() => scrollY), { timeout: 15_000 }).toBeGreaterThan(150);
+  await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => /Turn off eye control/.test(b.textContent ?? ""))?.click());
+  await expect(page.locator("[data-frha-tools]")).toHaveCount(0);
+  await browser.close();
+});

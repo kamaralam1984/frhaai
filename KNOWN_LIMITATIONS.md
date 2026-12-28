@@ -24,6 +24,8 @@
 - Calibration is per screen size. Small changes (a phone's address bar) keep it; rotating the phone or resizing the window a lot needs a calibration for that size.
 - The calibration improvements of 2026-12-28 (head-movement tolerance, automatic regularisation, per-person eyelid level, 13 points, head-movement step, new smoothing) were verified with synthetic data and a simulated eye only, not with real eyes. Calibrations saved before then should be redone.
 - The blink and head improvements of 2026-12-29 were verified with synthetic signals only, not with real people.
+- **Eye tools:** tested with made-up gaze points on a test page, not with real eyes or on Google, YouTube or WhatsApp. Clicks, drags and key presses come from script, so sites that accept only real input ignore them. The browser's own right-click menu can't be opened; Frha AI shows its own. Tools don't reach into embedded frames from other sites.
+- On-device translation depends on Chrome having its language pack; otherwise Google Translate is offered after a confirmation.
 - App chrome is English; tiles, keyboard and voice are bilingual.
 - Privacy and Terms are drafts pending legal review.
 - The project path contains spaces; all scripts quote paths.

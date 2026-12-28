@@ -2,8 +2,13 @@
 
 import { useEffect, useRef } from "react";
 import { DwellSelector, GlidePointer, TargetIndex, activate, findSnapTarget } from "@frha/engines/actions";
+import { GazeTools, type ToolAction } from "@frha/engines/gaze-tools";
+import { recenter, type CalibrationSample } from "@frha/engines/eye-tracking";
+import { loadAttention, saveAttention } from "@/lib/engines/attention-store";
+import { suggest } from "@/lib/predict";
+import { speak } from "@/lib/speech";
 import { useTracking } from "@/lib/engines/tracking-provider";
-import { isPreciseTarget, recordConfirmed } from "@/lib/engines/calibration-store";
+import { clearConfirmed, isPreciseTarget, recordConfirmed } from "@/lib/engines/calibration-store";
 import { gazeToViewport } from "@/lib/engines/gaze-space";
 
 /**
@@ -16,7 +21,7 @@ export function GazeCursor() {
   const dotRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<SVGCircleElement>(null);
   const highlighted = useRef<HTMLElement | null>(null);
-  const { eyeControl, settings, subscribeGaze, calibration, setCalibration, lastFeatures, paused, dispatch, inputs, announce } = t;
+  const { eyeControl, settings, subscribeGaze, subscribeFeatures, calibration, setCalibration, lastFeatures, paused, dispatch, inputs, announce } = t;
   const pausedRef = useRef(paused);
   useEffect(() => {
     pausedRef.current = paused;
@@ -27,6 +32,10 @@ export function GazeCursor() {
     calRef.current = calibration;
   }, [calibration]);
   const cornerRef = useRef<HTMLDivElement>(null);
+  const toolSettings = useRef(settings.tools);
+  useEffect(() => {
+    toolSettings.current = settings.tools;
+  }, [settings.tools]);
 
   useEffect(() => {
     if (!eyeControl) return;
@@ -39,6 +48,58 @@ export function GazeCursor() {
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "disabled"] });
 
     let target = { x: innerWidth / 2, y: innerHeight / 2 };
+    let hidden = false;
+
+    const click = (el: HTMLElement) => {
+      activate(el);
+      const r = el.getBoundingClientRect();
+      if (calRef.current && lastFeatures.current && isPreciseTarget(r)) {
+        const refit = recordConfirmed({ target: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, features: lastFeatures.current }, calRef.current);
+        if (refit) setCalibration(refit);
+      }
+    };
+    const recentre = async () => {
+      const model = calRef.current;
+      if (!model) return "Calibrate first.";
+      const o = gazeToViewport(model.screen, 0, 0);
+      const middle = { x: innerWidth / 2 - o.x, y: innerHeight / 2 - o.y };
+      const seen: CalibrationSample[] = [];
+      const off = subscribeFeatures((features) => seen.push({ target: middle, features }));
+      await new Promise((r) => setTimeout(r, 1300));
+      off();
+      const fixed = recenter(model, seen);
+      clearConfirmed(model.screen);
+      setCalibration(fixed);
+      return "Pointer re-centred · ठीक हो गया";
+    };
+    const tools = new GazeTools(
+      {
+        // Chosen from a list or menu, so where the eyes were says nothing about the element's position.
+        select: activate,
+        openTab: (url) => {
+          const w = window.open(url, "_blank");
+          if (w) w.opener = null;
+          else announce("The browser blocked the new tab. Allow pop-ups for this site.");
+        },
+        speak: (text) => void speak(text, "en-IN"),
+        recenter: recentre,
+        toast: announce,
+        suggest: (p) => suggest(p, 4),
+        loadAttention,
+        saveAttention,
+      },
+      { zIndex: 89, dwellMs: () => settings.dwellMs, snapRadius: () => settings.snapRadius },
+    );
+    const onTool = (e: Event) => {
+      if (pausedRef.current) return;
+      e.preventDefault();
+      tools.run((e as CustomEvent<ToolAction>).detail);
+    };
+    const onSelect = (e: Event) => {
+      if (tools.click() || tools.reading) e.preventDefault();
+    };
+    window.addEventListener("frha:tool", onTool);
+    window.addEventListener("frha:select", onSelect);
     const glide = new GlidePointer();
     let raf = 0;
     let lowConfidence = false;
@@ -85,6 +146,18 @@ export function GazeCursor() {
         setHighlight(null);
         if (ringRef.current) ringRef.current.style.strokeDashoffset = String(C);
         dwell.reset();
+        tools.pause();
+        hidden = false;
+        return;
+      }
+      tools.settings = toolSettings.current;
+      const used = tools.update(g.x, g.y, lowConfidence, now);
+      hidden = !!used?.hidden;
+      if (used) {
+        target = { x: used.x, y: used.y };
+        setHighlight(null);
+        dwell.reset();
+        if (ringRef.current) ringRef.current.style.strokeDashoffset = String(C * (1 - used.progress));
         return;
       }
       const snap = lowConfidence ? null : findSnapTarget(index, g.x, g.y, { radius: settings.snapRadius, current: highlighted.current }, now);
@@ -92,20 +165,16 @@ export function GazeCursor() {
       setHighlight(snap?.el ?? null);
       const st = dwell.update(snap?.el ?? null, now);
       if (ringRef.current) ringRef.current.style.strokeDashoffset = String(C * (1 - st.progress));
-      if (st.selected) {
-        activate(st.selected);
-        const r = st.selected.getBoundingClientRect();
-        if (calRef.current && lastFeatures.current && isPreciseTarget(r)) {
-          const refit = recordConfirmed({ target: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, features: lastFeatures.current }, calRef.current);
-          if (refit) setCalibration(refit);
-        }
-      }
+      if (st.selected && !tools.intercept(st.selected, g.x, g.y, now)) click(st.selected);
     });
 
     const loop = () => {
-      const shown = glide.step(target, performance.now());
+      const now = performance.now();
+      tools.frame(now);
+      const shown = glide.step(target, now);
       if (dotRef.current) {
         dotRef.current.style.transform = `translate3d(${shown.x}px, ${shown.y}px, 0)`;
+        dotRef.current.style.visibility = hidden ? "hidden" : "visible";
         dotRef.current.dataset.low = lowConfidence ? "true" : "false";
       }
       raf = requestAnimationFrame(loop);
@@ -114,13 +183,16 @@ export function GazeCursor() {
 
     return () => {
       unsub();
+      window.removeEventListener("frha:tool", onTool);
+      window.removeEventListener("frha:select", onSelect);
+      tools.destroy();
       cancelAnimationFrame(raf);
       mo.disconnect();
       window.removeEventListener("scroll", invalidate, { capture: true });
       window.removeEventListener("resize", invalidate);
       setHighlight(null);
     };
-  }, [eyeControl, settings.dwellMs, settings.snapRadius, subscribeGaze, setCalibration, lastFeatures, inputs.restCorner, inputs.fatigueMinutes, dispatch, announce]);
+  }, [eyeControl, settings.dwellMs, settings.snapRadius, subscribeGaze, subscribeFeatures, setCalibration, lastFeatures, inputs.restCorner, inputs.fatigueMinutes, dispatch, announce]);
 
   if (!eyeControl) return null;
   const s = settings.cursorSize;

@@ -2,6 +2,22 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [1.4.0-beta] — 2026-12-29 — Eye tools for the browser
+### Added (website and extension 0.5.0)
+- **Eye tools** on the right edge of the screen: click menu, keyboard, text, reading mode, re-centre.
+- **Scroll by looking** near the bottom or top of a page.
+- **Big choices** when small links sit close together.
+- **Click menu:** click, double-click, right-click, open in new tab, drag and drop.
+- **Eye keyboard on any website** (English, Hindi, numbers, symbols, word suggestions). Never on password or card fields.
+- **Text:** pick a word, sentence or paragraph; copy, read aloud or translate. Translation runs on the device when Chrome supports it; otherwise it asks before opening Google Translate.
+- **Reading mode**, **pause video when looking away** (off by default) and a private **attention map** (off by default, stored on the device, deletable).
+- **Re-centre in the extension**, from the tools, the popup or a gesture.
+- All tools can be mapped to blink and head gestures.
+
+### Changed
+- Rich text boxes (chat apps, editors) can be selected with the eyes.
+- The extension asks for two more permissions: text-to-speech and writing to the clipboard.
+
 ## [1.3.0-beta] — 2026-12-29 — Stronger blink and head control
 ### Changed
 - **Blink:** learns how far each person's eyes close, so weak closures, glasses and narrow or drooping eyes work. Cameras below the face (tablet on the lap) work too.

@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Eye, EyeOff, RotateCcw } from "lucide-react";
+import { GAZE_TOOL_LABELS, type GazeToolSettings } from "@frha/engines/gaze-tools";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { clearAttention } from "@/lib/engines/attention-store";
 import { useTracking } from "@/lib/engines/tracking-provider";
 
 function Slider({ id, label, value, min, max, step, onChange, format }: { id: string; label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; format: (v: number) => string }) {
@@ -63,6 +65,7 @@ export function EyeControlPanel() {
         <Slider id="resp" label="Pointer smoothness" value={1 - t.settings.responsiveness} min={0} max={1} step={0.05} onChange={(v) => t.updateSettings({ responsiveness: 1 - v })} format={(v) => (v > 0.66 ? "Very smooth" : v > 0.33 ? "Balanced" : "Fast")} />
         <Slider id="snap" label="Snap to buttons" value={t.settings.snapRadius} min={0} max={200} step={10} onChange={(v) => t.updateSettings({ snapRadius: v })} format={(v) => (v === 0 ? "Off" : `${v} px`)} />
         <Slider id="size" label="Pointer size" value={t.settings.cursorSize} min={24} max={72} step={4} onChange={(v) => t.updateSettings({ cursorSize: v })} format={(v) => `${v} px`} />
+        <EyeTools />
         {t.eyeControl && t.eyeStatus?.detail && (
           <p className="text-sm text-muted" aria-live="polite">
             Tracking confidence: <span className="font-medium tabular-nums text-fg">{Math.round(Number(t.eyeStatus.detail.confidence) * 100)}%</span> (based on face visibility, open eyes and head position compared with calibration)
@@ -70,6 +73,30 @@ export function EyeControlPanel() {
         )}
       </div>
     </section>
+  );
+}
+
+function EyeTools() {
+  const { settings, updateSettings } = useTracking();
+  const [cleared, setCleared] = useState<number | null>(null);
+  return (
+    <fieldset className="grid gap-3 border-t border-line pt-4">
+      <legend className="sr-only">Eye tools</legend>
+      <p aria-hidden className="font-display font-semibold text-fg">Eye tools</p>
+      {(Object.keys(GAZE_TOOL_LABELS) as (keyof GazeToolSettings)[]).map((k) => (
+        <label key={k} className="flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" checked={settings.tools[k]} onChange={(e) => updateSettings({ tools: { ...settings.tools, [k]: e.target.checked } })} />
+          <span>
+            <span className="font-medium text-fg">{GAZE_TOOL_LABELS[k].label}</span>
+            <span className="block text-muted">{GAZE_TOOL_LABELS[k].hint}</span>
+          </span>
+        </label>
+      ))}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button size="sm" variant="secondary" onClick={() => setCleared(clearAttention())}>Delete all attention maps</Button>
+        <span role="status" className="text-sm text-muted">{cleared !== null && `Deleted (${cleared} page${cleared === 1 ? "" : "s"})`}</span>
+      </div>
+    </fieldset>
   );
 }
 

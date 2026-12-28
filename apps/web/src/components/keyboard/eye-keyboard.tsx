@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Delete, Mic, MicOff, Trash2, Volume2 } from "lucide-react";
+import { KEY_LAYOUTS, KEY_LAYOUT_LABELS, type KeyLayout as Layout } from "@frha/engines/gaze-tools";
 import { WebSpeechProvider } from "@frha/engines/voice";
 import { Button } from "@/components/ui/button";
 import { learnWords, suggest } from "@/lib/predict";
@@ -9,22 +10,8 @@ import { useScanning } from "@/lib/scanning";
 import { speak } from "@/lib/speech";
 import { cn } from "@/lib/utils";
 
-type Layout = "en" | "hi" | "num" | "sym";
-
-const LAYOUTS: Record<Layout, string[][]> = {
-  en: ["qwertyuiop".split(""), "asdfghjkl".split(""), "zxcvbnm".split("")],
-  hi: [
-    ["अ", "आ", "इ", "ई", "उ", "ऊ", "ए", "ऐ", "ओ", "औ"],
-    ["ा", "ि", "ी", "ु", "ू", "े", "ै", "ो", "ौ", "ं", "्"],
-    ["क", "ख", "ग", "घ", "च", "छ", "ज", "झ", "ट", "ठ", "ड"],
-    ["ढ", "ण", "त", "थ", "द", "ध", "न", "प", "फ", "ब", "भ"],
-    ["म", "य", "र", "ल", "व", "श", "ष", "स", "ह", "ड़", "ज्ञ"],
-  ],
-  num: ["1234567890".split(""), ["+", "-", "×", "÷", "=", "%", "₹", ".", ","]],
-  sym: [["!", "?", "@", "#", "&", "*", "(", ")", "'", "\""], [":", ";", "/", "-", "_", "।", "…", "😊", "👍", "🙏"]],
-};
-
-const layoutLabel: Record<Layout, string> = { en: "ABC", hi: "हिंदी", num: "123", sym: "#+=" };
+const LAYOUTS = KEY_LAYOUTS;
+const layoutLabel = KEY_LAYOUT_LABELS;
 
 export function EyeKeyboard() {
   const [text, setText] = useState("");
@@ -104,6 +91,7 @@ export function EyeKeyboard() {
         <label htmlFor="kb-text" className="sr-only">Typed text</label>
         <textarea
           id="kb-text"
+          data-no-gaze-keyboard
           value={text}
           onChange={(e) => setText(e.target.value)}
           rows={3}

@@ -4,8 +4,9 @@ import { headPose } from "../eye-tracking/features";
 import { FaceGestureDetector, defaultFaceGestureConfig, type FaceGesture, type FaceGestureConfig, type FaceGestureEmit, type FaceSample } from "./face-gesture-detector";
 
 import type { SmartAction } from "../actions/smart-actions";
+import type { ToolAction } from "../gaze-tools/settings";
 
-export type FaceAction = "none" | "click" | "back" | "forward" | "scroll-down" | "scroll-up" | "pause-tracking" | SmartAction;
+export type FaceAction = "none" | "click" | "back" | "forward" | "scroll-down" | "scroll-up" | "pause-tracking" | SmartAction | ToolAction;
 
 export type FaceMapping = Record<Exclude<FaceGesture, "face-lost" | "face-found">, FaceAction>;
 

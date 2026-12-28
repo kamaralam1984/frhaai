@@ -1,6 +1,7 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
 import { DwellSelector, GlidePointer, TargetIndex, activate, findSnapTarget, isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
-import { BROWSER_ACTIONS, BROWSER_ACTION_LABELS, getSettings, isBlocked, isBrowserAction, isRestricted, type BrowserAction, type ExtSettings, type Msg } from "../src/messages";
+import { GazeTools, defaultGazeToolSettings, isToolAction } from "@frha/engines/gaze-tools";
+import { BROWSER_ACTIONS, BROWSER_ACTION_LABELS, getSettings, isBlocked, isBrowserAction, isRestricted, loadAttention, saveAttention, type BrowserAction, type ExtSettings, type Msg } from "../src/messages";
 
 /**
  * Runs on every page: draws the gaze pointer, snaps to controls, dwell/blink clicks,
@@ -25,6 +26,8 @@ export default defineContentScript({
     const glide = new GlidePointer();
     let glideTarget = { x: innerWidth / 2, y: innerHeight / 2 };
     let raf = 0;
+    let tools: GazeTools | null = null;
+    let live: ExtSettings | null = null;
     let highlighted: HTMLElement | null = null;
     let paused = false;
     let cornerSince: number | null = null;
@@ -76,15 +79,33 @@ export default defineContentScript({
       root.querySelector(".no")?.addEventListener("click", () => resolve(false));
       document.documentElement.append(host);
       const loop = () => {
-        const p = glide.step(glideTarget, performance.now());
+        const now = performance.now();
+        tools?.frame(now);
+        const p = glide.step(glideTarget, now);
         if (dot) dot.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)`;
         raf = requestAnimationFrame(loop);
       };
       raf = requestAnimationFrame(loop);
+      const send = (m: Msg) => chrome.runtime.sendMessage(m);
+      tools = new GazeTools(
+        {
+          select,
+          openTab: (url) => void send({ type: "content:open-tab", url }).catch(() => {}),
+          speak: (text) => void send({ type: "content:speak", text }).catch(() => {}),
+          recenter: async () => ((await send({ type: "content:recenter" })) as { message: string } | undefined)?.message ?? "Start eye control first.",
+          toast,
+          loadAttention,
+          saveAttention: (page, data) => void saveAttention(page, data).catch(() => {}),
+        },
+        { zIndex: 2147483645, dwellMs: () => live?.dwellMs ?? 1000, snapRadius: () => live?.snapRadius ?? 80, topInset: () => Math.max(16, innerHeight * 0.025) },
+      );
     }
 
     function hide() {
       cancelAnimationFrame(raf);
+      tools?.pause();
+      tools?.destroy();
+      tools = null;
       glide.reset();
       setHighlight(null);
       hotButton = null;
@@ -206,7 +227,9 @@ export default defineContentScript({
     function onGaze(m: Extract<Msg, { type: "content:gaze" }>) {
       const s: ExtSettings = m.settings;
       if (isBlocked(location.href, s)) return hide();
+      live = s;
       ensureUi(s.cursorSize);
+      tools!.settings = { ...defaultGazeToolSettings, ...s.tools };
       dwell.opts.dwellMs = s.dwellMs;
       const x = (m.x * innerWidth) / m.screenW;
       const y = (m.y * innerHeight) / m.screenH;
@@ -232,9 +255,19 @@ export default defineContentScript({
 
       let tx = x, ty = y;
       const asking = !!confirmBox && !confirmBox.hidden;
-      if (!low || paused) updateBar(x, y, now, !paused && !asking);
+      if (!low || paused) updateBar(x, y, now, !paused && !asking && !tools!.busy && !tools!.reading);
+      const free = !paused && !asking && !(bar && !bar.hidden);
+      if (paused && tools!.busy) tools!.cancel();
+      const used = free ? tools!.update(x, y, low, now) : null;
       if (confirmBox && asking && !low) {
         ({ x: tx, y: ty } = updateButtons(confirmBox, x, y, now));
+      } else if (used) {
+        setHot(null);
+        setHighlight(null);
+        dwell.reset();
+        tx = used.x;
+        ty = used.y;
+        if (ring) ring.style.strokeDashoffset = String(C * (1 - used.progress));
       } else if (bar && !bar.hidden && !low) {
         ({ x: tx, y: ty } = updateButtons(bar, x, y, now));
       } else if (!paused && !low && !asking) {
@@ -247,7 +280,7 @@ export default defineContentScript({
         setHighlight(snap?.el ?? null);
         const st = dwell.update(snap?.el ?? null, now);
         if (ring) ring.style.strokeDashoffset = String(C * (1 - st.progress));
-        if (st.selected) select(st.selected);
+        if (st.selected && !tools!.intercept(st.selected, x, y, now)) select(st.selected);
       } else {
         setHot(null);
         setHighlight(null);
@@ -256,6 +289,7 @@ export default defineContentScript({
       }
       glideTarget = { x: tx, y: ty };
       if (dot) {
+        dot.style.visibility = used?.hidden ? "hidden" : "visible";
         dot.dataset.low = String(low);
         dot.dataset.paused = String(paused);
       }
@@ -310,6 +344,7 @@ export default defineContentScript({
       switch (action) {
         case "click":
           if (source === "blink" && gesture === "long-blink" && s.blinkClick === false) return;
+          if (tools?.click() || tools?.reading) return;
           if (hotButton) hotButton.click();
           else if (highlighted) select(highlighted);
           return;
@@ -330,6 +365,7 @@ export default defineContentScript({
           if (corner) corner.textContent = paused ? "RESUME" : "REST";
           return toast(paused ? "⏸ Paused — do it again to resume" : "▶ Resumed");
       }
+      if (isToolAction(action)) return tools ? tools.run(action) : toast("Start eye control first");
       if (isBrowserAction(action)) return browser(action);
       if (!isSmartAction(action)) return;
       const r = await runSmartAction(action);
@@ -343,6 +379,10 @@ export default defineContentScript({
     chrome.runtime.onMessage.addListener((msg: Msg) => {
       if (msg.type === "content:gaze") onGaze(msg);
       if (msg.type === "content:hide") hide();
+      if (msg.type === "content:start-recenter") {
+        if (tools) tools.run("recenter");
+        else toast("Start eye control first");
+      }
       if (msg.type === "content:gesture") void onGesture(msg.source, msg.gesture);
     });
 

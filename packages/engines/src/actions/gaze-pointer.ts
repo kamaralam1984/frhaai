@@ -6,7 +6,7 @@
 import { smoothstep } from "../math/gaze-stabilizer";
 
 export const INTERACTIVE_SELECTOR =
-  'a[href], button:not([disabled]), [role="button"]:not([aria-disabled="true"]), [role="tab"], [role="switch"], [role="link"], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [data-gaze-target]';
+  'a[href], button:not([disabled]), [role="button"]:not([aria-disabled="true"]), [role="tab"], [role="switch"], [role="link"], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [contenteditable]:not([contenteditable="false"]), [data-gaze-target]';
 
 export interface SnapOptions {
   /** Max distance (px) from the gaze point to an element edge to snap. 0 disables snapping. */

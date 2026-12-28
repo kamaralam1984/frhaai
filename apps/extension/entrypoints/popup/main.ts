@@ -8,6 +8,7 @@ async function render(st?: ExtStatus) {
   const running = status.state === "running" || status.state === "starting";
   $("start").hidden = running;
   $("stop").hidden = !running;
+  $("recenter").hidden = status.state !== "running";
   const badge = $("badge");
   badge.textContent = status.state === "running" ? (status.facePresent ? "On · face seen" : "On · no face") : status.state === "starting" ? "Starting…" : status.state === "error" ? "Error" : "Off";
   badge.className = `badge ${status.state === "running" ? "on" : status.state === "error" ? "err" : ""}`;
@@ -57,6 +58,10 @@ async function init() {
   };
   $("start").onclick = async () => render((await chrome.runtime.sendMessage({ type: "popup:start" } satisfies Msg)) as ExtStatus);
   $("stop").onclick = async () => render((await chrome.runtime.sendMessage({ type: "popup:stop" } satisfies Msg)) as ExtStatus);
+  $("recenter").onclick = async () => {
+    if (tab?.id !== undefined) await chrome.tabs.sendMessage(tab.id, { type: "content:start-recenter" } satisfies Msg).catch(() => {});
+    window.close(); // the popup would cover the dot
+  };
   $("calibrate").onclick = () => void chrome.tabs.create({ url: chrome.runtime.getURL("/calibrate.html") });
   $("options").onclick = (e) => {
     e.preventDefault();

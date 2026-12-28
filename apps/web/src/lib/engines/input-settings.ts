@@ -2,6 +2,7 @@ import { defaultBlinkConfig, defaultBlinkMapping, type BlinkConfig, type BlinkGe
 import { defaultFaceGestureConfig, defaultFaceMapping, type FaceGestureConfig, type FaceMapping } from "@frha/engines/face-movement";
 import { defaultHandGestureConfig, defaultHandMapping, type HandGestureConfig, type HandMapping } from "@frha/engines/hand-gesture";
 import type { VoiceLang } from "@frha/engines/voice";
+import { TOOL_ACTIONS, TOOL_ACTION_LABELS } from "@frha/engines/gaze-tools";
 import { MEDIA_ACTIONS, MEETING_ACTIONS, REACTION_ACTIONS, SMART_ACTION_LABELS } from "@frha/engines/actions";
 
 export type BlinkMapping = Record<Exclude<BlinkGesture, "natural-blink">, BlinkAction>;
@@ -76,11 +77,13 @@ export const ACTION_LABELS: Record<string, string> = {
   stop: "Stop all tracking",
   sos: "Emergency alert (asks to confirm)",
   ...SMART_ACTION_LABELS,
+  ...TOOL_ACTION_LABELS,
 };
 
 /** Action menu groups. Each source gets the groups it allows. */
 export const ACTION_GROUPS: { label: string; actions: string[] }[] = [
   { label: "Basic", actions: ["none", "click", "back", "forward", "scroll-down", "scroll-up", "top", "close"] },
+  { label: "Eye tools", actions: [...TOOL_ACTIONS] },
   { label: "Video & music", actions: [...MEDIA_ACTIONS] },
   { label: "Reactions (works per app)", actions: [...REACTION_ACTIONS] },
   { label: "Meetings (Google Meet, Zoom)", actions: [...MEETING_ACTIONS] },

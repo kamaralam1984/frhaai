@@ -148,6 +148,8 @@ Face Landmarker result
   → dwell timer / zoom-to-click → InteractionEvent('click')
 ```
 
+**Eye tools** (`packages/engines/src/gaze-tools`): the pointer passes every gaze point to `GazeTools.update()` first; a result means a panel, scrolling or a "look at…" step is using it, null means normal snapping. Panels live in a closed shadow root. The web app and the extension supply a host (click, open tab, speak, re-centre, storage).
+
 Calibration profiles are keyed by device + screen size + camera, stored locally.
 
 ## 6. Blink pipeline (Phase 4)

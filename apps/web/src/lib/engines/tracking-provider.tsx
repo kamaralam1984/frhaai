@@ -11,6 +11,7 @@ import { FaceMovementEngine, type FacePoseReading, type FaceGestureEmit } from "
 import { ActionDispatcher, type LogEntry } from "@frha/engines/fusion";
 import { HandGestureEngine, type HandFrame, type HandGestureEmit } from "@frha/engines/hand-gesture";
 import { VoiceEngine, VoskProvider, WebSpeechProvider, type SpeechProvider, type VoiceCommand, type VoiceTranscript } from "@frha/engines/voice";
+import { defaultGazeToolSettings, isToolAction, type GazeToolSettings } from "@frha/engines/gaze-tools";
 import { runAction, type AppAction } from "@/lib/engines/action-runner";
 import { isMeetingAction, isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
 import { ACTION_LABELS, defaultInputSettings, loadInputSettings, saveInputSettings, type InputSettings } from "@/lib/engines/input-settings";
@@ -37,9 +38,11 @@ export interface EyeSettings {
   cursorSize: number;
   /** Desktop app: how long to hold still before a system-wide click */
   systemDwellMs: number;
+  /** Scroll by looking, eye keyboard, click menu… */
+  tools: GazeToolSettings;
 }
 
-export const defaultEyeSettings: EyeSettings = { responsiveness: 0.45, dwellMs: 1000, snapRadius: 80, cursorSize: 36, systemDwellMs: 1200 };
+export const defaultEyeSettings: EyeSettings = { responsiveness: 0.45, dwellMs: 1000, snapRadius: 80, cursorSize: 36, systemDwellMs: 1200, tools: defaultGazeToolSettings };
 
 /** Tiny pub/sub hub kept in a ref so high-frequency data never re-renders React. */
 function useHub<T>() {
@@ -198,8 +201,11 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const s = localStorage.getItem(SETTINGS_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate from localStorage once
-      if (s) setSettings({ ...defaultEyeSettings, ...(JSON.parse(s) as Partial<EyeSettings>) });
+      if (s) {
+        const saved = JSON.parse(s) as Partial<EyeSettings>;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate from localStorage once
+        setSettings({ ...defaultEyeSettings, ...saved, tools: { ...defaultGazeToolSettings, ...saved.tools } });
+      }
     } catch {}
     setInputs(loadInputSettings());
     setCalibrationState(loadCalibration());
@@ -286,6 +292,12 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
         if (action === "scroll-up") return done(desk.scroll?.(6), "Scrolled up");
         if (action === "back") return done(desk.shortcut?.("nav:back"), "Went back");
         if (action === "forward") return done(desk.shortcut?.("nav:forward"), "Went forward");
+      }
+      if (isToolAction(action)) {
+        // The pointer owns the tools; it answers by cancelling the event.
+        const handled = !window.dispatchEvent(new CustomEvent("frha:tool", { detail: action, cancelable: true }));
+        if (!handled) announce("Turn on eye control first");
+        return;
       }
       if (isMeetingAction(action) && desk?.shortcut) {
         // Desktop app: control the Zoom app with its own shortcuts. Leaving still needs two gestures.

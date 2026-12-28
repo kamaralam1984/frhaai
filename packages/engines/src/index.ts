@@ -9,3 +9,4 @@ export * from "./face-movement";
 export * from "./hand-gesture";
 export * from "./voice";
 export * from "./fusion";
+export * from "./gaze-tools";

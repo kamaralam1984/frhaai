@@ -11,6 +11,7 @@
     "./face": "./src/face/index.ts",
     "./eye-tracking": "./src/eye-tracking/index.ts",
     "./actions": "./src/actions/index.ts",
+    "./gaze-tools": "./src/gaze-tools/index.ts",
     "./math": "./src/math/index.ts",
     "./blink": "./src/blink/index.ts",
     "./face-movement": "./src/face-movement/index.ts",

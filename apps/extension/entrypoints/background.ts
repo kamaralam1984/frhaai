@@ -57,6 +57,7 @@ export default defineBackground(() => {
       await chrome.offscreen.closeDocument().catch(() => {});
       offscreenReady = null;
     }
+    chrome.tts.stop();
     if (activeTabId !== null) await chrome.tabs.sendMessage(activeTabId, { type: "content:hide" } satisfies Msg).catch(() => {});
     setStatus({ state: "off", facePresent: false, fps: undefined, error: reason || undefined });
   }
@@ -138,6 +139,17 @@ export default defineBackground(() => {
       }
       case "content:browser":
         if (sender.tab) void browserAction(msg.action, sender.tab).catch(() => {});
+        return false;
+      case "content:open-tab":
+        // Only web addresses, next to the page that asked.
+        if (sender.tab && /^https?:\/\//i.test(msg.url)) void chrome.tabs.create({ url: msg.url, windowId: sender.tab.windowId, index: sender.tab.index + 1 }).catch(() => {});
+        return false;
+      case "content:speak":
+        // Pages may not speak before a real click, which hands-free users never make; extensions may.
+        chrome.tts.speak(msg.text.slice(0, 5000), { lang: /[\u0900-\u097f]/.test(msg.text) ? "hi-IN" : "en-IN", rate: 0.95 });
+        return false;
+      case "calibration:update":
+        void chrome.storage.local.set({ model: msg.model });
         return false;
       case "offscreen:gesture":
         if (minimizedWindowId !== null && msg.source === "blink" && msg.gesture === "very-long-closure") {

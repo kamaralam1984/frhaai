@@ -4,8 +4,9 @@ import { headPose } from "../eye-tracking/features";
 import { BlinkDetector, defaultBlinkConfig, type BlinkConfig, type BlinkEmit, type BlinkGesture } from "./blink-detector";
 
 import type { SmartAction } from "../actions/smart-actions";
+import type { ToolAction } from "../gaze-tools/settings";
 
-export type BlinkAction = "none" | "click" | "back" | "forward" | "scroll-down" | "scroll-up" | "pause-tracking" | "sos" | SmartAction;
+export type BlinkAction = "none" | "click" | "back" | "forward" | "scroll-down" | "scroll-up" | "pause-tracking" | "sos" | SmartAction | ToolAction;
 
 export interface BlinkEngineConfig {
   face: FaceEngine;
