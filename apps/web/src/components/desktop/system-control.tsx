@@ -36,21 +36,20 @@ export function SystemControlRunner() {
     let anchor: { x: number; y: number; since: number } | null = null;
     let lastClick = 0;
     let armed = true;
-    let last = 0;
+    let target: { x: number; y: number } | null = null;
+    let sent = { x: -1, y: -1 };
     const glide = new GlidePointer();
     const unGaze = subscribeGaze((g) => {
       const { paused: isPaused, dwellMs, screen } = live.current;
       if (isPaused || g.confidence < 0.35) {
         anchor = null; // time spent paused or looking away is not dwelling
+        target = null;
+        glide.reset();
         return;
       }
       const now = performance.now();
       const p = gazeToScreen(screen, g.x, g.y);
-      if (now - last > 33) {
-        last = now;
-        const s = glide.step(p, now);
-        desktop.moveCursor(s.x, s.y);
-      }
+      target = p;
       if (!anchor || Math.hypot(p.x - anchor.x, p.y - anchor.y) > 45) {
         if (anchor && Math.hypot(p.x - anchor.x, p.y - anchor.y) > 90) armed = true;
         anchor = { ...p, since: now };
@@ -62,11 +61,20 @@ export function SystemControlRunner() {
         void desktop.click();
       }
     });
+    // Move between camera frames too, otherwise the cursor advances in ~30 visible steps per second.
+    const mover = setInterval(() => {
+      if (!target) return;
+      const s = glide.step(target, performance.now());
+      if (Math.hypot(s.x - sent.x, s.y - sent.y) < 0.5) return; // resting: leave the OS cursor alone
+      sent = s;
+      desktop.moveCursor(s.x, s.y);
+    }, 16);
     const unBlink = subscribeBlinkGesture((b) => {
       // With blink gestures on, the dispatcher performs the user's own mapping; don't click twice.
       if (b.gesture === "long-blink" && !live.current.blinkInput && !live.current.paused) void desktop.click();
     });
     return () => {
+      clearInterval(mover);
       unGaze();
       unBlink();
     };

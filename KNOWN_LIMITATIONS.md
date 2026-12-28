@@ -22,7 +22,7 @@
 - Billing for organisation plans isn't integrated (plan is set manually by admins).
 - The Content-Security-Policy still allows inline scripts (needed by Next.js static pages); rate limiting is in-memory (single instance).
 - Calibration is per screen size. Small changes (a phone's address bar) keep it; rotating the phone or resizing the window a lot needs a calibration for that size.
-- The calibration improvements of 2026-12-28 (head-movement tolerance, automatic regularisation, per-person eyelid level) were verified with synthetic data only, not with real eyes. Calibrations saved before then should be redone.
+- The calibration improvements of 2026-12-28 (head-movement tolerance, automatic regularisation, per-person eyelid level, 13 points, head-movement step, new smoothing) were verified with synthetic data and a simulated eye only, not with real eyes. Calibrations saved before then should be redone.
 - App chrome is English; tiles, keyboard and voice are bilingual.
 - Privacy and Terms are drafts pending legal review.
 - The project path contains spaces; all scripts quote paths.

@@ -21,7 +21,7 @@ const roadmap: { name: string; status: BuildStatus; phase: string }[] = [
   { name: "Live camera preview and camera selection", status: "available", phase: "Phase 2" },
   { name: "Face landmark detection with real status", status: "available", phase: "Phase 2" },
   { name: "Setup check for lighting and position", status: "available", phase: "Phase 3" },
-  { name: "9-point eye calibration with honest quality score", status: "available", phase: "Phase 3" },
+  { name: "13-point eye calibration with honest quality score", status: "available", phase: "Phase 3" },
   { name: "Gaze pointer, snap-to-button, dwell selection", status: "available", phase: "Phase 3" },
   { name: "Blink, head and hand gesture actions", status: "available", phase: "Phases 4–6" },
   { name: "Voice commands in Hindi and English", status: "available", phase: "Phase 7" },

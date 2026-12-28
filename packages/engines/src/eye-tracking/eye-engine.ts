@@ -1,6 +1,6 @@
 import { BaseEngine, RateMeter } from "../core";
 import type { FaceEngine, FaceFrame } from "../face/face-engine";
-import { MedianFilter2D, OneEuro2D, gazeFilterParams } from "../math/one-euro";
+import { GazeStabilizer } from "../math/gaze-stabilizer";
 import { predict, type CalibrationModel } from "./calibration";
 import { extractGazeFeatures, type GazeFeatures } from "./features";
 
@@ -29,14 +29,47 @@ export type GazeDirection = "left" | "right" | "up" | "down" | "center";
 type EyeExtra = { gaze: GazePoint; features: GazeFeatures; direction: GazeDirection };
 
 /**
+ * The frames just before and after a blink have half-covered irises and read as a glance downwards.
+ * Skips frames while the lids move fast and briefly after the eyes open again.
+ */
+export class BlinkGuard {
+  private last: { blink: number; t: number } | null = null;
+  private closedAt = -Infinity;
+  private holdSince: number | null = null;
+
+  hold(blink: number, closed: boolean, t: number): boolean {
+    const speed = this.last ? Math.abs(blink - this.last.blink) / Math.max((t - this.last.t) / 1000, 1e-3) : 0;
+    this.last = { blink, t };
+    if (closed) {
+      this.closedAt = t;
+      this.holdSince = null;
+      return true;
+    }
+    if (speed <= 4 && t - this.closedAt >= 80) {
+      this.holdSince = null;
+      return false;
+    }
+    // Never for long: with a noisy eyelid signal the pointer must keep working.
+    this.holdSince ??= t;
+    return t - this.holdSince < 200;
+  }
+
+  reset() {
+    this.last = null;
+    this.closedAt = -Infinity;
+    this.holdSince = null;
+  }
+}
+
+/**
  * Turns face frames into screen gaze points using a per-user calibration model.
  * Without a model it still emits raw features (used by the calibration screen) and
  * a coarse eye direction, but no screen coordinates.
  */
 export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
   private unsub: (() => void) | null = null;
-  private filter = new OneEuro2D();
-  private spikes = new MedianFilter2D(5);
+  private filter = new GazeStabilizer();
+  private lids = new BlinkGuard();
   private meter = new RateMeter(1500);
   private lastConfidence = 0;
   private lastDirection: GazeDirection = "center";
@@ -47,14 +80,14 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
   }
 
   protected override async onInit(config: EyeEngineConfig): Promise<void> {
-    this.applyResponsiveness(config.responsiveness ?? 0.5);
+    this.filter.setResponsiveness(config.responsiveness ?? 0.5);
   }
 
   protected override async onStart(): Promise<void> {
     this.unsub?.();
     this.unsub = this.config.face.onFrame((f) => this.handle(f));
     this.filter.reset();
-    this.spikes.reset();
+    this.lids.reset();
     this.meter.reset();
   }
 
@@ -82,7 +115,6 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
   setModel(model: CalibrationModel | null) {
     this.config = { ...this.config, model };
     this.filter.reset();
-    this.spikes.reset();
     this.emitStatus();
   }
 
@@ -92,7 +124,7 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
 
   setResponsiveness(r: number) {
     this.config = { ...this.config, responsiveness: r };
-    this.applyResponsiveness(r);
+    this.filter.setResponsiveness(r);
   }
 
   onGaze(fn: (g: GazePoint) => void) {
@@ -105,11 +137,6 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
 
   onDirection(fn: (d: GazeDirection) => void) {
     return this.emitter.on("direction", fn as never);
-  }
-
-  private applyResponsiveness(r: number) {
-    const p = gazeFilterParams(r);
-    this.filter.set(p.minCutoff, p.beta);
   }
 
   private handle(frame: FaceFrame) {
@@ -128,10 +155,9 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
     const eyesClosed = f.blink > (model.closedAt ?? 0.5);
     const confidence = this.confidence(f, model, eyesClosed);
     this.lastConfidence = confidence;
-    // Hold the cursor still while eyes are closed (blinks shouldn't fling it).
-    if (eyesClosed) return;
-    const med = this.spikes.filter(raw.x, raw.y);
-    const sm = this.filter.filter(med.x, med.y, frame.timestamp);
+    // Hold the cursor still while the eyes are closed or the lids are on their way (blinks shouldn't fling it).
+    if (this.lids.hold(f.blink, eyesClosed, frame.timestamp)) return;
+    const sm = this.filter.filter(raw.x, raw.y, frame.timestamp);
     const w = model.screen.width;
     const h = model.screen.height;
     const g: GazePoint = {
@@ -159,7 +185,10 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
       return Math.min(d / Math.max((hi - lo) * pad, min), 1);
     };
     const penalty = Math.max(out(f.yaw, m.pose.yaw, 1, 0.2), out(f.pitch, m.pose.pitch, 1, 0.2), out(f.scale, m.pose.scale, 1.5, 0.03));
-    return Math.max(0, 1 - penalty) * (1 - Math.min(f.blink, 0.5));
+    // Lids drop when looking down. Only count them when they get close to this person's closed level,
+    // otherwise the bottom of the screen always looks untrustworthy and stops responding.
+    const lids = f.blink / (m.closedAt ?? 0.5);
+    return Math.max(0, 1 - penalty) * (1 - 0.5 * Math.min(Math.max((lids - 0.7) / 0.3, 0), 1));
   }
 
   /** Coarse direction without calibration (useful for simple left/right/up/down commands). */

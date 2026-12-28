@@ -2,6 +2,25 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [1.2.0-beta] — 2026-12-28 — Stronger eye tracking
+### Changed
+- **Reaches the whole screen:** calibration uses 13 dots up to 5% from the edges, and the model no longer pulls the pointer towards the centre.
+- **Up and down:** new eye signals (iris height against the eye corners, lid opening, look direction) replace reliance on the lids, which move with the eye.
+- **Head movement:** a short calibration step (look at one dot while turning the head) teaches the model to ignore head movement.
+- **Natural pointer motion:** new smoothing adapts to the noise of the camera and screen area; the pointer speeds up and slows down like a hand. It follows the eyes inside large cards instead of jumping to their centre.
+- The face engine no longer drops camera frames that arrive slightly early; the desktop cursor moves at 60 steps per second instead of about 30.
+- Accuracy is now measured on 6 held-out dots, two of them near the sides, so scores are not comparable with older ones.
+- Extension 0.3.0 with the same improvements.
+
+### Added
+- **Re-centre pointer:** a 2-second fix on the Calibrate page after sitting differently.
+
+### Fixed
+- Frames during a blink no longer pull the pointer down; the bottom of the screen no longer counts as low confidence.
+- The Stop button covered a calibration dot on phones, and the old pointer could click behind the calibration screen.
+
+Calibrations saved earlier still work, but calibrating again is needed for the better accuracy.
+
 ## [1.1.0-beta] — 2026-12-28 — Full audit
 ### Fixed
 - **Desktop:** dwell click never fired in system-wide control (the timer restarted on every engine status update). Gaze control now keeps running on every Frha page, clicks once instead of twice, scroll/back/forward gestures act on the app in front, and a full-screen calibration is found again after a restart.

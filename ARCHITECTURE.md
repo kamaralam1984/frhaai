@@ -133,13 +133,18 @@ event → [E-stop gate] → [Rest-mode gate] → [Confidence ≥ threshold?] →
 ```
 Face Landmarker result
   → feature extraction: iris centers relative to eye corners (both eyes), eyelid openness,
-    head pose (facial transformation matrix), optional eyeLook* blendshapes
+    head pose (facial transformation matrix), iris height against the eye corners, eyeLook* blendshapes
   → per-user calibration model: regularized polynomial (ridge) regression, features → screen (x, y)
-       · 9-point default, 5-point quick mode
+       · 13 points up to 5% from the edges, 5-point quick mode
+       · head-movement step (eyes on one dot, head turning) teaches head compensation; optional for the user
+       · regularisation chosen per axis; its pull towards the centre is measured and undone so edges are reachable
+       · quick re-centre: one dot, constant offset, after a change of posture
        · implicit recalibration: confirmed selections added as weighted samples
        · calibration quality = measured error on held-out validation points (shown in px / % of screen, real numbers only)
-  → smoothing: One Euro filter (low jitter at rest, low lag when moving)
-  → magnetic snap to nearest interactive element within radius
+  → BlinkGuard: skip frames while the lids are moving
+  → smoothing: GazeStabilizer (rest/jump decided against the currently measured noise, any frame rate)
+  → magnet: pulls to small controls gradually; inside large ones the pointer keeps following the eyes
+  → GlidePointer: critically damped motion (speeds up, slows down, no overshoot)
   → dwell timer / zoom-to-click → InteractionEvent('click')
 ```
 

@@ -3,6 +3,8 @@
  * and dwell-to-click with safeguards. Used by the web app and the extension content script.
  */
 
+import { smoothstep } from "../math/gaze-stabilizer";
+
 export const INTERACTIVE_SELECTOR =
   'a[href], button:not([disabled]), [role="button"]:not([aria-disabled="true"]), [role="tab"], [role="switch"], [role="link"], input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [data-gaze-target]';
 
@@ -58,7 +60,22 @@ function distToRect(x: number, y: number, r: DOMRect) {
   return Math.hypot(dx, dy);
 }
 
-/** Nearest interactive element to (x, y) within radius; returns the snapped point (element centre). */
+/**
+ * Where to draw the pointer for a gaze at (x, y) near a control. Small controls pull it to their centre;
+ * inside big ones (cards, videos) it keeps following the eyes. The pull grows as the gaze gets closer,
+ * so the pointer glides in and out instead of hopping from control to control.
+ */
+export function magnetPoint(x: number, y: number, r: { left: number; right: number; top: number; bottom: number }, radius: number) {
+  const axis = (v: number, lo: number, hi: number) => {
+    const inset = Math.min((hi - lo) / 2, 40);
+    return Math.min(Math.max(v, lo + inset), hi - inset);
+  };
+  const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom));
+  const pull = radius > 0 ? 1 - smoothstep(radius * 0.3, radius, d) : 0;
+  return { x: x + (axis(x, r.left, r.right) - x) * pull, y: y + (axis(y, r.top, r.bottom) - y) * pull };
+}
+
+/** Nearest interactive element to (x, y) within radius, with the point where the pointer should be drawn. */
 export function findSnapTarget(index: TargetIndex, x: number, y: number, opts: SnapOptions, now: number) {
   if (opts.radius <= 0) {
     const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>(INTERACTIVE_SELECTOR) ?? null;
@@ -87,36 +104,64 @@ export function findSnapTarget(index: TargetIndex, x: number, y: number, opts: S
       bestD = d;
     }
   }
-  return { el: best.el, x: best.rect.left + best.rect.width / 2, y: best.rect.top + best.rect.height / 2, distance: bestD };
+  return { el: best.el, ...magnetPoint(x, y, best.rect, opts.radius), distance: bestD };
 }
 
 /**
- * Moves the visible pointer towards its target at a calm, limited speed instead of jumping.
- * Time-based, so it looks the same at any frame rate.
+ * Moves the visible pointer like a hand would: it speeds up, travels and slows down, without jumps or
+ * overshoot (a critically damped spring). Time-based, so it looks the same at any frame rate.
  */
 export class GlidePointer {
   private pos: { x: number; y: number } | null = null;
+  private vel = { x: 0, y: 0 };
   private last = 0;
-  /** tauMs: easing time constant. maxSpeed: px per second. restPx: ignore target drift smaller than this. */
-  constructor(private opts = { tauMs: 110, maxSpeed: 1800, restPx: 1 }) {}
+  /** smoothMs: roughly how long a move takes to settle in. maxSpeed: px per second. */
+  constructor(private opts = { smoothMs: 105, maxSpeed: 2600 }) {}
 
   step(target: { x: number; y: number }, now: number) {
     if (!this.pos) {
       this.pos = { ...target };
+      this.vel = { x: 0, y: 0 };
       this.last = now;
       return { ...this.pos };
     }
-    const dt = Math.min(Math.max(now - this.last, 0), 100);
+    const dt = Math.min(Math.max(now - this.last, 0), 100) / 1000;
     this.last = now;
-    const dx = target.x - this.pos.x;
-    const dy = target.y - this.pos.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist > this.opts.restPx) {
-      const move = Math.min(dist * (1 - Math.exp(-dt / this.opts.tauMs)), (this.opts.maxSpeed * dt) / 1000);
-      this.pos.x += (dx / dist) * move;
-      this.pos.y += (dy / dist) * move;
-    }
+    // Short equal steps, so slow and fast displays draw the same path.
+    const steps = Math.ceil(dt / 0.006);
+    for (let i = 0; i < steps; i++) this.pos = this.advance(this.pos, target, dt / steps);
     return { ...this.pos };
+  }
+
+  private advance(pos: { x: number; y: number }, target: { x: number; y: number }, dt: number) {
+    const tau = this.opts.smoothMs / 1000;
+    let dx = pos.x - target.x;
+    let dy = pos.y - target.y;
+    // Limiting the distance the spring sees limits its speed on long moves.
+    const dist = Math.hypot(dx, dy);
+    const limit = this.opts.maxSpeed * tau;
+    if (dist > limit) {
+      dx *= limit / dist;
+      dy *= limit / dist;
+    }
+    const goal = { x: pos.x - dx, y: pos.y - dy };
+    const w = 2 / tau;
+    const decay = Math.exp(-w * dt);
+    const axis = (d: number, v: number) => {
+      const k = v + w * d;
+      return { d: (d + k * dt) * decay, v: (v - w * k * dt) * decay };
+    };
+    const ax = axis(dx, this.vel.x);
+    const ay = axis(dy, this.vel.y);
+    const next = { x: goal.x + ax.d, y: goal.y + ay.d };
+    this.vel = { x: ax.v, y: ay.v };
+    // The target can jump back while the pointer is moving; never slide past it.
+    if ((target.x - pos.x) * (next.x - target.x) + (target.y - pos.y) * (next.y - target.y) > 0) {
+      next.x = target.x;
+      next.y = target.y;
+      this.vel = { x: 0, y: 0 };
+    }
+    return next;
   }
 
   reset() {

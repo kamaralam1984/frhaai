@@ -66,7 +66,7 @@ describe("calibration", () => {
     const model = fitCalibration(collect(ninePointGrid(W, H), 25, 0.01).map(lower), { width: W, height: H, dpr: 1 });
     expect(model.closedAt!).toBeGreaterThan(0.6);
     expect(model.closedAt!).toBeLessThanOrEqual(0.75);
-    expect(evaluate(model, collect(validationPoints(W, H), 15, 0.01, 7).map(lower)).points).toHaveLength(4);
+    expect(evaluate(model, collect(validationPoints(W, H), 15, 0.01, 7).map(lower)).points).toHaveLength(validationPoints(W, H).length);
   });
 
   it("finds the calibration for a similar window size only", () => {

@@ -1,10 +1,12 @@
 import { median, ridgeFit, dot } from "../math/ridge";
-import { featureVector, type GazeFeatures } from "./features";
+import { BASIC_FEATURES, featureVector, hasRichFeatures, type GazeFeatures } from "./features";
 
 export interface CalibrationSample {
   /** Target in CSS pixels (viewport) */
   target: { x: number; y: number };
   features: GazeFeatures;
+  /** Captured while the head was moving on purpose with the eyes on one dot */
+  headMove?: boolean;
 }
 
 export interface CalibrationModel {
@@ -16,6 +18,10 @@ export interface CalibrationModel {
   wx: number[];
   wy: number[];
   lambda: number;
+  /** Regularisation of the vertical axis, when it differs from `lambda` */
+  lambdaY?: number;
+  /** Constant shift from a quick re-centre, in CSS px */
+  offset?: { x: number; y: number };
   /** Head pose seen during calibration, to judge confidence later */
   pose: { yaw: [number, number]; pitch: [number, number]; scale: [number, number] };
   /** Measured on held-out validation points (CSS px). Null until validated. */
@@ -49,6 +55,20 @@ export function ninePointGrid(width: number, height: number, margin = 0.1) {
   return order.map((i) => pts[i]!);
 }
 
+/**
+ * 13 points: the 9-point grid pushed out to 5% from the edges, plus 4 inner points. The pointer is
+ * only reliable where it was taught, so the dots have to reach (nearly) as far as the screen does.
+ */
+export function thirteenPointGrid(width: number, height: number, margin = 0.05) {
+  const inner = [
+    { x: 0.25, y: 0.25 },
+    { x: 0.75, y: 0.25 },
+    { x: 0.75, y: 0.75 },
+    { x: 0.25, y: 0.75 },
+  ].map((p) => ({ x: Math.round(p.x * width), y: Math.round(p.y * height) }));
+  return [...ninePointGrid(width, height, margin), ...inner];
+}
+
 export function fivePointGrid(width: number, height: number, margin = 0.1) {
   return [
     { x: 0.5, y: 0.5 },
@@ -59,18 +79,20 @@ export function fivePointGrid(width: number, height: number, margin = 0.1) {
   ].map((p) => ({ x: Math.round(p.x * width), y: Math.round(p.y * height) }));
 }
 
-/** Validation points sit between calibration points so they are genuinely held out. */
+/** Validation points sit between calibration points so they are genuinely held out. Two are near the sides. */
 export function validationPoints(width: number, height: number) {
   return [
-    { x: 0.3, y: 0.3 },
-    { x: 0.7, y: 0.3 },
-    { x: 0.7, y: 0.7 },
-    { x: 0.3, y: 0.7 },
+    { x: 0.4, y: 0.25 },
+    { x: 0.92, y: 0.3 },
+    { x: 0.65, y: 0.6 },
+    { x: 0.6, y: 0.9 },
+    { x: 0.35, y: 0.7 },
+    { x: 0.08, y: 0.4 },
   ].map((p) => ({ x: Math.round(p.x * width), y: Math.round(p.y * height) }));
 }
 
-/** Feature order from featureVector: h, v, h², v², hv, hL-hR, yaw, pitch, noseX, noseY, scale. */
-const STD_FLOOR = [0, 0, 0, 0, 0, 0, 0.05, 0.05, 0.03, 0.03, 0.01];
+/** Feature order from featureVector: h, v, h², v², hv, hL-hR, yaw, pitch, noseX, noseY, scale, then corner, corner², h·corner, open, lookX, lookY. */
+const STD_FLOOR = [0, 0, 0, 0, 0, 0, 0.05, 0.05, 0.03, 0.03, 0.01, 0, 0, 0, 0.02, 0.05, 0.05];
 const LAMBDAS = [0.3, 1, 3, 10, 30, 100];
 
 function quantile(xs: number[], q: number) {
@@ -79,33 +101,65 @@ function quantile(xs: number[], q: number) {
 }
 
 /** Reduce each target's samples to robust per-feature medians plus a subset of raw samples. */
-function robust(samples: CalibrationSample[]) {
+function robust(samples: CalibrationSample[], rich: boolean): Row[] {
   const byTarget = new Map<string, CalibrationSample[]>();
+  const moving = samples.filter((s) => s.headMove);
   for (const s of samples) {
+    if (s.headMove) continue;
     const k = `${s.target.x},${s.target.y}`;
     const arr = byTarget.get(k) ?? [];
     arr.push(s);
     byTarget.set(k, arr);
   }
-  const out: { target: { x: number; y: number }; vec: number[] }[] = [];
+  const out: Row[] = [];
   for (const arr of byTarget.values()) {
     // drop frames with closed eyes
     const closed = Math.max(0.45, median(arr.map((s) => s.features.blink)) + 0.15);
     const open = arr.filter((s) => s.features.blink < closed);
     const use = open.length >= 3 ? open : arr;
-    const vecs = use.map((s) => featureVector(s.features));
+    const vecs = use.map((s) => featureVector(s.features, rich));
     // keep raw rows close to the per-target median (trims saccades and blinks)
     const med = vecs[0]!.map((_, j) => median(vecs.map((v) => v[j]!)));
     const dist = vecs.map((v) => Math.hypot(v[0]! - med[0]!, v[1]! - med[1]!));
     const cutoff = median(dist) * 2.5 + 1e-9;
     for (let i = 0; i < vecs.length; i++) if (dist[i]! <= cutoff) out.push({ target: use[i]!.target, vec: vecs[i]! });
   }
+  // Head-movement frames differ from each other on purpose, so only blinks are removed. They all share
+  // one target, so take an even spread instead of letting them outweigh the other dots.
+  const closedLimit = Math.max(0.45, moving.length ? median(moving.map((s) => s.features.blink)) + 0.15 : 0);
+  const open = moving.filter((s) => s.features.blink < closedLimit);
+  const every = Math.max(1, Math.ceil(open.length / MAX_HEAD_ROWS));
+  open.forEach((s, i) => i % every === 0 && out.push({ target: s.target, vec: featureVector(s.features, rich), headMove: true }));
   return out;
 }
 
-type Row = { target: { x: number; y: number }; vec: number[] };
+type Row = { target: { x: number; y: number }; vec: number[]; headMove?: boolean };
+const MAX_HEAD_ROWS = 80;
+const dotId = (r: Row) => `${r.target.x},${r.target.y}`;
 
-function fitRows(rows: Row[], lambda: number) {
+/**
+ * Regularisation pulls predictions towards the middle, so the pointer would stop short of the edges.
+ * Measure by how much on the calibration dots and stretch the axis back.
+ */
+function unshrink(X: number[][], rows: Row[], w: number[], axis: "x" | "y"): number[] {
+  const groups = new Map<string, { t: number; p: number[] }>();
+  rows.forEach((r, i) => {
+    if (r.headMove) return;
+    const g = groups.get(dotId(r)) ?? { t: r.target[axis], p: [] };
+    g.p.push(dot(X[i]!, w));
+    groups.set(dotId(r), g);
+  });
+  const pts = [...groups.values()].map((g) => ({ t: g.t, p: median(g.p) }));
+  const mt = pts.reduce((s, q) => s + q.t, 0) / pts.length;
+  const mp = pts.reduce((s, q) => s + q.p, 0) / pts.length;
+  const varT = pts.reduce((s, q) => s + (q.t - mt) ** 2, 0);
+  const slope = varT > 0 ? pts.reduce((s, q) => s + (q.t - mt) * (q.p - mp), 0) / varT : 1;
+  // Under one half the eyes barely moved with the dots: stretching would only amplify noise.
+  if (slope >= 1 || slope < 0.5) return w;
+  return w.map((v, j) => (j === 0 ? (v - mp) / slope + mt : v / slope));
+}
+
+function fitRows(rows: Row[], lambda: number, lambdaY = lambda) {
   const d = rows[0]!.vec.length;
   const mean = new Array<number>(d).fill(0);
   for (const r of rows) r.vec.forEach((v, j) => (mean[j]! += v / rows.length));
@@ -118,30 +172,35 @@ function fitRows(rows: Row[], lambda: number) {
   return {
     mean,
     std,
-    wx: ridgeFit(X, rows.map((r) => r.target.x), lambda),
-    wy: ridgeFit(X, rows.map((r) => r.target.y), lambda),
+    wx: unshrink(X, rows, ridgeFit(X, rows.map((r) => r.target.x), lambda), "x"),
+    wy: unshrink(X, rows, ridgeFit(X, rows.map((r) => r.target.y), lambdaY), "y"),
   };
 }
 
-/** Pick the regularisation that best predicts dots the fit has not seen (leave one dot out). */
-function chooseLambda(rows: Row[]): number {
-  const id = (r: Row) => `${r.target.x},${r.target.y}`;
-  const ids = [...new Set(rows.map(id))];
-  if (ids.length < 5) return 1;
-  let best = 1;
-  let bestErr = Infinity;
+/**
+ * Pick the regularisation that best predicts dots the fit has not seen (leave one dot out).
+ * Each axis gets its own: looking up and down is a much weaker signal than left and right.
+ */
+function chooseLambda(rows: Row[]): { x: number; y: number } {
+  const ids = [...new Set(rows.filter((r) => !r.headMove).map(dotId))];
+  if (ids.length < 5) return { x: 1, y: 1 };
+  const best = { x: 1, y: 1 };
+  const bestErr = { x: Infinity, y: Infinity };
   for (const lambda of LAMBDAS) {
-    let sum = 0;
+    const err = { x: 0, y: 0 };
     for (const k of ids) {
-      const test = rows.filter((r) => id(r) === k);
-      const m = fitRows(rows.filter((r) => id(r) !== k), lambda);
+      const test = rows.filter((r) => !r.headMove && dotId(r) === k);
+      const m = fitRows(rows.filter((r) => dotId(r) !== k), lambda);
       const est = test.map((r) => project(m, r.vec));
       const t = test[0]!.target;
-      sum += Math.hypot(median(est.map((e) => e.x)) - t.x, median(est.map((e) => e.y)) - t.y);
+      err.x += Math.abs(median(est.map((e) => e.x)) - t.x);
+      err.y += Math.abs(median(est.map((e) => e.y)) - t.y);
     }
-    if (sum < bestErr) {
-      bestErr = sum;
-      best = lambda;
+    for (const axis of ["x", "y"] as const) {
+      if (err[axis] < bestErr[axis]) {
+        bestErr[axis] = err[axis];
+        best[axis] = lambda;
+      }
     }
   }
   return best;
@@ -153,14 +212,17 @@ function project(m: Pick<CalibrationModel, "mean" | "std" | "wx" | "wy">, v: num
 }
 
 /** Fit gaze → screen. Without an explicit lambda, the best one for this person's data is chosen. */
-export function fitCalibration(samples: CalibrationSample[], screen: { width: number; height: number; dpr: number }, lambdaOpt?: number): CalibrationModel {
-  const rows = robust(samples);
+export function fitCalibration(samples: CalibrationSample[], screen: { width: number; height: number; dpr: number }, lambdaOpt?: number, lambdaYOpt = lambdaOpt): CalibrationModel {
+  const rich = samples.every((s) => hasRichFeatures(s.features));
+  const rows = robust(samples, rich);
   const targets = new Set(rows.map((r) => `${r.target.x},${r.target.y}`));
   if (targets.size < 4 || rows.length < 20) {
     throw new Error("Not enough calibration data. Keep your face in view and look at each dot until it disappears.");
   }
-  const lambda = lambdaOpt ?? chooseLambda(rows);
-  const { mean, std, wx, wy } = fitRows(rows, lambda);
+  const auto = lambdaOpt === undefined ? chooseLambda(rows) : null;
+  const lambda = lambdaOpt ?? auto!.x;
+  const lambdaY = lambdaYOpt ?? auto?.y ?? lambda;
+  const { mean, std, wx, wy } = fitRows(rows, lambda, lambdaY);
   const yaws = samples.map((s) => s.features.yaw);
   const pitches = samples.map((s) => s.features.pitch);
   const scales = samples.map((s) => s.features.scale);
@@ -174,6 +236,7 @@ export function fitCalibration(samples: CalibrationSample[], screen: { width: nu
     wx,
     wy,
     lambda,
+    lambdaY,
     pose: { yaw: range(yaws), pitch: range(pitches), scale: range(scales) },
     validation: null,
     pointCount: targets.size,
@@ -195,7 +258,39 @@ function closedLevel(samples: CalibrationSample[]) {
 }
 
 export function predict(model: CalibrationModel, f: GazeFeatures): { x: number; y: number } {
-  return project(model, featureVector(f));
+  const p = project(model, featureVector(f, model.mean.length > BASIC_FEATURES));
+  return model.offset ? { x: p.x + model.offset.x, y: p.y + model.offset.y } : p;
+}
+
+/** Made before the newer eye signals existed. Still works, but calibrating again is more accurate. */
+export const isOldCalibration = (m: CalibrationModel) => m.mean.length <= BASIC_FEATURES;
+
+const widen = (a: [number, number], b: [number, number]): [number, number] => [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
+
+/**
+ * Quick fix after sitting differently: the person looks at one known point and the whole map is
+ * shifted to match. Keeps everything else that was learned.
+ */
+export function recenter(model: CalibrationModel, samples: CalibrationSample[]): CalibrationModel {
+  const open = samples.filter((s) => s.features.blink < (model.closedAt ?? 0.5));
+  if (open.length < 8) throw new Error("Your eyes weren't visible long enough. Face the camera and look at the dot.");
+  const preds = open.map((s) => predict(model, s.features));
+  const t = open[0]!.target;
+  const dx = t.x - median(preds.map((p) => p.x));
+  const dy = t.y - median(preds.map((p) => p.y));
+  if (Math.hypot(dx, dy) > 0.4 * Math.hypot(model.screen.width, model.screen.height)) {
+    throw new Error("Too much has changed since the last calibration. Please calibrate again.");
+  }
+  const seen = (pick: (f: GazeFeatures) => number): [number, number] => {
+    const m = median(open.map((s) => pick(s.features)));
+    return [m, m];
+  };
+  return {
+    ...model,
+    createdAt: Date.now(),
+    offset: { x: (model.offset?.x ?? 0) + dx, y: (model.offset?.y ?? 0) + dy },
+    pose: { yaw: widen(model.pose.yaw, seen((f) => f.yaw)), pitch: widen(model.pose.pitch, seen((f) => f.pitch)), scale: widen(model.pose.scale, seen((f) => f.scale)) },
+  };
 }
 
 /** Measure real error on held-out points. Thresholds are relative to screen size. */
@@ -226,9 +321,14 @@ export function evaluate(model: CalibrationModel, samples: CalibrationSample[]):
  * Implicit recalibration: blend a confirmed selection (where the user really looked)
  * into the model by refitting on stored samples + the new one. Caller keeps the sample buffer.
  */
-export function refitWithExtra(base: CalibrationSample[], extra: CalibrationSample[], screen: CalibrationModel["screen"], lambda: number, prevValidation: CalibrationQuality | null) {
+export function refitWithExtra(base: CalibrationSample[], extra: CalibrationSample[], prev: CalibrationModel) {
   const maxExtra = 60; // recent confirmed selections only
-  const model = fitCalibration([...base, ...extra.slice(-maxExtra)], screen, lambda);
-  model.validation = prevValidation;
+  // The offset is added after the model, so teach the model positions without it.
+  const o = prev.offset ?? { x: 0, y: 0 };
+  const recent = extra.slice(-maxExtra).map((s) => ({ ...s, target: { x: s.target.x - o.x, y: s.target.y - o.y } }));
+  const model = fitCalibration([...base, ...recent], prev.screen, prev.lambda, prev.lambdaY);
+  model.validation = prev.validation;
+  model.offset = prev.offset;
+  model.pose = { yaw: widen(model.pose.yaw, prev.pose.yaw), pitch: widen(model.pose.pitch, prev.pose.pitch), scale: widen(model.pose.scale, prev.pose.scale) };
   return model;
 }

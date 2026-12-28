@@ -49,7 +49,7 @@ try {
   await cal.waitForFunction(() => document.querySelector("#face")?.textContent === "Detected", null, { timeout: 60000 });
   check("calibration page starts camera and detects a face", true);
   await cal.click("#go");
-  await cal.waitForFunction(() => /Saved\.|didn't finish/.test(document.querySelector("#result")?.textContent ?? ""), null, { timeout: 90000 });
+  await cal.waitForFunction(() => /Saved\.|didn't finish/.test(document.querySelector("#result")?.textContent ?? ""), null, { timeout: 150000 });
   const resultText = await cal.textContent("#result");
   check("calibration completes and reports measured accuracy", /Saved\..*average error \d+px/.test(resultText ?? ""), resultText ?? "");
   check("still photo is not reported as good accuracy", !/Accuracy: good/.test(resultText ?? ""));

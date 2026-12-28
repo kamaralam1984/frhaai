@@ -1,13 +1,13 @@
 import "../../src/quiet-logs";
 import "../../src/ui.css";
 import { CameraEngine } from "@frha/engines/camera";
-import { EyeTrackingEngine, evaluate, fitCalibration, ninePointGrid, validationPoints, type CalibrationSample, type GazeFeatures } from "@frha/engines/eye-tracking";
+import { EyeTrackingEngine, evaluate, fitCalibration, thirteenPointGrid, validationPoints, type CalibrationSample, type GazeFeatures } from "@frha/engines/eye-tracking";
 import { FaceEngine } from "@frha/engines/face";
 import type { Msg } from "../../src/messages";
 
 /**
  * Visible extension page: grants camera permission to the extension (so the offscreen
- * document can use it later) and runs a 9-point calibration with held-out validation.
+ * document can use it later) and runs a 13-point calibration with held-out validation.
  */
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const video = document.createElement("video");
@@ -16,9 +16,9 @@ video.playsInline = true;
 const camera = new CameraEngine();
 const face = new FaceEngine();
 const eye = new EyeTrackingEngine();
-let collecting: { target: { x: number; y: number }; buf: CalibrationSample[] } | null = null;
+let collecting: { target: { x: number; y: number }; buf: CalibrationSample[]; headMove?: boolean } | null = null;
 
-eye.onFeatures((f: GazeFeatures) => collecting?.buf.push({ target: collecting.target, features: f }));
+eye.onFeatures((f: GazeFeatures) => collecting?.buf.push({ target: collecting.target, features: f, ...(collecting.headMove ? { headMove: true } : {}) }));
 face.onPresence((p) => {
   $("face").textContent = p ? "Detected" : "Not detected";
   $("face").className = `badge ${p ? "on" : "err"}`;
@@ -49,20 +49,24 @@ $("start").onclick = async () => {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function collect(points: { x: number; y: number }[], label: string) {
+async function collect(points: { x: number; y: number }[], label: string, headMove = false) {
   const out: CalibrationSample[] = [];
   const dot = $("dot");
   for (let i = 0; i < points.length; i++) {
     const p = points[i]!;
-    $("step").textContent = `${label}: point ${i + 1} of ${points.length}`;
+    $("step").textContent = headMove ? label : `${label}: point ${i + 1} of ${points.length}`;
     dot.style.left = `${p.x}px`;
     dot.style.top = `${p.y}px`;
     dot.style.transform = "scale(1)";
     await wait(650);
-    collecting = { target: p, buf: [] };
+    const c = { target: p, buf: [] as CalibrationSample[], headMove };
+    collecting = c;
     dot.style.transform = "scale(0.5)";
-    await wait(1100);
-    out.push(...collecting.buf);
+    const began = performance.now();
+    await wait(headMove ? 6000 : 1100);
+    // Blinks or a slow camera: wait a little longer for enough usable frames.
+    while (c.buf.filter((s) => s.features.blink < 0.5).length < 12 && performance.now() - began < 3000) await wait(100);
+    out.push(...c.buf);
     collecting = null;
   }
   return out;
@@ -73,7 +77,9 @@ $("go").onclick = async () => {
   $("stage").hidden = false;
   const W = innerWidth, H = innerHeight;
   try {
-    const calib = await collect(ninePointGrid(W, H), "Calibrating");
+    const calib = await collect(thirteenPointGrid(W, H), "Calibrating");
+    const middle = [{ x: Math.round(W / 2), y: Math.round(H / 2) }];
+    calib.push(...(await collect(middle, "Keep looking at the dot and slowly turn your head left, right, up and down. If you can't, just keep looking.", true)));
     const model = fitCalibration(calib, { width: W, height: H, dpr: devicePixelRatio });
     const val = await collect(validationPoints(W, H), "Checking accuracy");
     if (innerWidth !== W || innerHeight !== H) throw new Error("The window size changed. Keep it the same while calibrating.");

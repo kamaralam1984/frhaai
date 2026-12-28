@@ -50,6 +50,13 @@ export function saveBaseSamples(samples: CalibrationSample[], size: Size) {
   } catch {}
 }
 
+/** Forget confirmed selections, e.g. after a re-centre: they were recorded before the shift. */
+export function clearConfirmed(size: Size) {
+  try {
+    localStorage.removeItem(key("extra", size));
+  } catch {}
+}
+
 function read(kind: "base" | "extra", size: Size): CalibrationSample[] {
   try {
     return JSON.parse(localStorage.getItem(key(kind, size)) ?? "[]") as CalibrationSample[];
@@ -74,7 +81,7 @@ export function recordConfirmed(sample: CalibrationSample, model: CalibrationMod
   try {
     // Confirmed selections are weighted by repeating them a few times.
     const weighted = extra.flatMap((s) => [s, s, s]);
-    return refitWithExtra(base, weighted, model.screen, model.lambda, model.validation);
+    return refitWithExtra(base, weighted, model);
   } catch {
     return null;
   }

@@ -32,7 +32,7 @@ test("calibration runs end to end and reports measured quality", async () => {
   await expect(start).toBeEnabled({ timeout: 20_000 });
   await start.click();
   await expect(page.getByRole("dialog", { name: "Eye calibration in progress" })).toBeVisible();
-  await expect(page.getByText(/Checking accuracy: point 1 of 4/)).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText(/Checking accuracy: point 1 of 6/)).toBeVisible({ timeout: 80_000 });
   await expect(page.getByRole("heading", { name: "Calibration result" })).toBeVisible({ timeout: 40_000 });
   await expect(page.getByText(/Good|Fair|Poor/).first()).toBeVisible();
   await expect(page.getByText(/\d+ px/).first()).toBeVisible();
@@ -75,5 +75,26 @@ test("blink test shows live signal and no false actions from open eyes", async (
   await toggle.check();
   await page.reload();
   await expect(page.getByRole("checkbox", { name: /Let blink gestures perform actions/ })).toBeChecked();
+  await browser.close();
+});
+
+test("re-centre shifts the saved calibration to where the person is looking", async () => {
+  test.setTimeout(90_000);
+  const { browser, page } = await open("/calibrate");
+  // A saved calibration whose answer is always the same wrong place: 200 px right of and 100 px below the centre.
+  await page.evaluate(() => {
+    const zero = Array(11).fill(0);
+    const [width, height] = [innerWidth, innerHeight];
+    const model = { version: 1, createdAt: 1, screen: { width, height, dpr: 1 }, mean: zero, std: Array(11).fill(1), wx: [width / 2 + 200, ...zero], wy: [height / 2 + 100, ...zero], lambda: 1, pose: { yaw: [-3, 3], pitch: [-3, 3], scale: [0, 1] }, validation: null, pointCount: 9, sampleCount: 200 };
+    localStorage.setItem(`frha-calibration-${width}x${height}`, JSON.stringify(model));
+  });
+  await page.reload();
+  await expect(page.getByText(/Eye tracking has improved since you last calibrated/)).toBeVisible();
+  await page.getByRole("button", { name: "Start camera" }).click();
+  await page.getByRole("button", { name: /Re-centre pointer/ }).click({ timeout: 60_000 });
+  await expect(page.getByText("Pointer re-centred.")).toBeVisible({ timeout: 15_000 });
+  const offset = await page.evaluate(() => JSON.parse(localStorage.getItem(`frha-calibration-${innerWidth}x${innerHeight}`)!).offset);
+  expect(offset.x).toBeCloseTo(-200, 0);
+  expect(offset.y).toBeCloseTo(-100, 0);
   await browser.close();
 });

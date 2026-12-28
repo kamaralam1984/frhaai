@@ -171,7 +171,9 @@ export class FaceEngine extends BaseEngine<FaceEngineConfig, FaceExtra> {
     if (this.state !== "running" || !this.landmarker) return;
     const video = this.config.video;
     const now = performance.now();
-    const minGap = 1000 / (this.config.maxFps ?? 30);
+    // Screen refreshes and camera frames don't line up: waiting the full interval would skip every other
+    // frame whenever one arrives a moment early, and the pointer would stutter.
+    const minGap = 700 / (this.config.maxFps ?? 30);
 
     if (video.readyState >= 2 && video.currentTime !== this.lastVideoTime && now - this.lastRun >= minGap) {
       this.lastVideoTime = video.currentTime;

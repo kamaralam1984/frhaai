@@ -7,7 +7,9 @@ import {
   evaluate,
   fitCalibration,
   fivePointGrid,
-  ninePointGrid,
+  isOldCalibration,
+  recenter,
+  thirteenPointGrid,
   validationPoints,
   type CalibrationModel,
   type CalibrationQuality,
@@ -15,13 +17,19 @@ import {
 } from "@frha/engines/eye-tracking";
 import { Button } from "@/components/ui/button";
 import { CameraErrorNote } from "@/components/camera/camera-error-note";
-import { saveBaseSamples } from "@/lib/engines/calibration-store";
+import { clearConfirmed, saveBaseSamples } from "@/lib/engines/calibration-store";
+import { gazeToViewport } from "@/lib/engines/gaze-space";
 import { useTracking } from "@/lib/engines/tracking-provider";
 import { cn } from "@/lib/utils";
 
 type Step = "intro" | "setup" | "run" | "result" | "failed";
 const SETTLE_MS = 650;
 const COLLECT_MS = 1100;
+/** Wait longer on a dot when blinks or a slow camera left fewer usable frames than this. */
+const MIN_FRAMES = 12;
+const MAX_COLLECT_MS = 3000;
+const HEAD_MS = 6000;
+type Stage = "calibrate" | "head" | "validate" | "recenter";
 const RESIZED = "The screen size or rotation changed while calibrating. Keep the device still in one position and try again.";
 
 interface SetupState {
@@ -99,22 +107,23 @@ function Check({ ok, label, hint }: { ok: boolean; label: string; hint?: string 
 
 export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => void }) {
   const t = useTracking();
-  const { subscribeFeatures } = t;
+  const { subscribeFeatures, setEyeControl, setSystemControl } = t;
   const samples = useRef<CalibrationSample[]>([]);
   const [step, setStep] = useState<Step>("intro");
   const [quick, setQuick] = useState(false);
-  const [dot, setDot] = useState<{ x: number; y: number; collecting: boolean; index: number; total: number; validating: boolean } | null>(null);
+  const [dot, setDot] = useState<{ x: number; y: number; collecting: boolean; index: number; total: number; stage: Stage } | null>(null);
   const [quality, setQuality] = useState<CalibrationQuality | null>(null);
   const [model, setModel] = useState<CalibrationModel | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [recentered, setRecentered] = useState(false);
   const setup = useSetupCheck(step === "setup");
-  const collecting = useRef<{ target: { x: number; y: number }; buf: CalibrationSample[] } | null>(null);
+  const collecting = useRef<{ target: { x: number; y: number }; buf: CalibrationSample[]; headMove?: boolean } | null>(null);
   const cancelled = useRef(false);
 
   useEffect(() => {
     return subscribeFeatures((f) => {
       const c = collecting.current;
-      if (c) c.buf.push({ target: c.target, features: f });
+      if (c) c.buf.push({ target: c.target, features: f, ...(c.headMove ? { headMove: true } : {}) });
     });
   }, [subscribeFeatures]);
 
@@ -130,20 +139,23 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
 
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-  const collectAt = useCallback(async (pts: { x: number; y: number }[], validating: boolean) => {
+  const collectAt = useCallback(async (pts: { x: number; y: number }[], stage: Stage) => {
     const out: CalibrationSample[] = [];
     for (let i = 0; i < pts.length; i++) {
       if (cancelled.current) throw new Error("cancelled");
       const p = pts[i]!;
-      setDot({ ...p, collecting: false, index: i, total: pts.length, validating });
+      setDot({ ...p, collecting: false, index: i, total: pts.length, stage });
       await wait(SETTLE_MS);
-      const c = { target: p, buf: [] as CalibrationSample[] };
+      const c = { target: p, buf: [] as CalibrationSample[], headMove: stage === "head" };
       collecting.current = c;
-      setDot({ ...p, collecting: true, index: i, total: pts.length, validating });
-      await wait(COLLECT_MS);
+      setDot({ ...p, collecting: true, index: i, total: pts.length, stage });
+      const began = performance.now();
+      await wait(stage === "head" ? HEAD_MS : COLLECT_MS);
+      while (!cancelled.current && c.buf.filter((s) => s.features.blink < 0.5).length < MIN_FRAMES && performance.now() - began < MAX_COLLECT_MS) await wait(100);
       collecting.current = null;
       out.push(...c.buf);
     }
+    if (cancelled.current) throw new Error("cancelled");
     return out;
   }, []);
 
@@ -151,12 +163,17 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
     cancelled.current = false;
     setStep("run");
     setFailure(null);
+    // The old pointer would distract, and could click what is behind this screen.
+    setEyeControl(false);
+    setSystemControl(false);
     const W = window.innerWidth, H = window.innerHeight;
     try {
-      const calib = await collectAt(quick ? fivePointGrid(W, H) : ninePointGrid(W, H), false);
+      const calib = await collectAt(quick ? fivePointGrid(W, H) : thirteenPointGrid(W, H), "calibrate");
+      // Eyes on one dot while the head moves: teaches the model to tell head movement from eye movement.
+      if (!quick) calib.push(...(await collectAt([{ x: Math.round(W / 2), y: Math.round(H / 2) }], "head")));
       const m = fitCalibration(calib, { width: W, height: H, dpr: window.devicePixelRatio || 1 });
       if (window.innerWidth !== W || Math.abs(window.innerHeight - H) > H * 0.02) throw new Error(RESIZED);
-      const val = await collectAt(validationPoints(W, H), true);
+      const val = await collectAt(validationPoints(W, H), "validate");
       const q = evaluate(m, val);
       if (window.innerWidth !== W || Math.abs(window.innerHeight - H) > H * 0.02) throw new Error(RESIZED);
       m.validation = q;
@@ -171,7 +188,39 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
       setFailure((err as Error).message);
       setStep("failed");
     }
-  }, [collectAt, quick]);
+  }, [collectAt, quick, setEyeControl, setSystemControl]);
+
+  const quickFix = useCallback(async () => {
+    const current = t.calibration;
+    if (!current) return;
+    cancelled.current = false;
+    setRecentered(false);
+    setFailure(null);
+    setStep("run");
+    const wasOn = t.eyeControl;
+    const systemWasOn = t.systemControl;
+    setEyeControl(false);
+    setSystemControl(false);
+    try {
+      const middle = { x: Math.round(window.innerWidth / 2), y: Math.round(window.innerHeight / 2) };
+      // The desktop app may use a full-screen calibration in a smaller window.
+      const o = gazeToViewport(current.screen, 0, 0);
+      const seen = (await collectAt([middle], "recenter")).map((s) => ({ ...s, target: { x: middle.x - o.x, y: middle.y - o.y } }));
+      const fixed = recenter(current, seen);
+      clearConfirmed(current.screen);
+      t.setCalibration(fixed);
+      setDot(null);
+      setRecentered(true);
+      setStep("intro");
+      if (systemWasOn) setSystemControl(true);
+      else if (wasOn) setEyeControl(true);
+    } catch (err) {
+      setDot(null);
+      if ((err as Error).message === "cancelled") return;
+      setFailure((err as Error).message);
+      setStep("failed");
+    }
+  }, [collectAt, t, setEyeControl, setSystemControl]);
 
   const cancel = () => {
     cancelled.current = true;
@@ -184,23 +233,32 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
 
   if (step === "run") {
     return (
-      <div className="fixed inset-0 z-[80] cursor-none bg-bg" role="dialog" aria-modal="true" aria-label="Eye calibration in progress" data-gaze-ignore>
-        <button type="button" onClick={cancel} className="absolute right-4 top-4 inline-flex items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-sm text-fg">
-          <X aria-hidden className="size-4" /> Cancel (Esc)
-        </button>
-        <p className="absolute inset-x-0 top-6 text-center text-sm text-muted" aria-live="polite">
-          {dot ? `${dot.validating ? "Checking accuracy" : "Calibrating"}: point ${dot.index + 1} of ${dot.total}. Look at the dot.` : "Preparing…"}
-        </p>
+      <div className="fixed inset-0 z-[96] cursor-none bg-bg" role="dialog" aria-modal="true" aria-label="Eye calibration in progress" data-gaze-ignore>
+        {/* Kept between the dots: they go right up to the screen edges. */}
+        <div className="absolute inset-x-0 top-[59%] flex flex-col items-center gap-2 px-6 text-center">
+          <p className={cn("text-sm", dot?.stage === "head" ? "max-w-md text-base font-medium text-fg" : "text-muted")} aria-live="polite">
+            {!dot
+              ? "Preparing…"
+              : dot.stage === "head"
+                ? "Keep looking at the dot and slowly turn your head left, right, up and down. If you can't, just keep looking."
+                : dot.stage === "recenter"
+                  ? "Sit comfortably and look at the dot."
+                  : `${dot.stage === "validate" ? "Checking accuracy" : "Calibrating"}: point ${dot.index + 1} of ${dot.total}. Look at the dot.`}
+          </p>
+          <button type="button" onClick={cancel} className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-sm text-fg">
+            <X aria-hidden className="size-4" /> Cancel (Esc)
+          </button>
+        </div>
         {dot && (
           <div className="absolute" style={{ left: dot.x, top: dot.y }}>
             <span
               className={cn(
                 "absolute -left-5 -top-5 size-10 rounded-full border-4 transition-all duration-700",
-                dot.validating ? "border-success" : "border-accent",
+                dot.stage === "validate" ? "border-success" : "border-accent",
                 dot.collecting ? "scale-50 opacity-100" : "scale-100 opacity-80",
               )}
             />
-            <span className={cn("absolute -left-1.5 -top-1.5 size-3 rounded-full", dot.validating ? "bg-success" : "bg-accent")} />
+            <span className={cn("absolute -left-1.5 -top-1.5 size-3 rounded-full", dot.stage === "validate" ? "bg-success" : "bg-accent")} />
           </div>
         )}
       </div>
@@ -213,8 +271,13 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
         <>
           <h2 className="text-xl font-semibold text-fg">Calibrate eye control</h2>
           <p className="mt-2 max-w-xl text-muted">
-            Dots will appear one by one. Keep your head still and look at each dot until it shrinks. It takes about {quick ? "10" : "20"} seconds, then 4 extra dots measure the accuracy.
+            Dots will appear one by one, right up to the edges of the screen. Look at each dot until it shrinks.
+            {quick ? " It takes about 20 seconds" : " Once, you'll be asked to move your head while looking at a dot. It takes about 45 seconds"}, including 6 extra dots that measure the accuracy.
           </p>
+          {t.calibration && isOldCalibration(t.calibration) && (
+            <p className="mt-3 max-w-xl rounded-lg bg-warning-soft p-3 text-sm text-warning-text">Eye tracking has improved since you last calibrated. Calibrate again to get the better accuracy.</p>
+          )}
+          {recentered && <p role="status" className="mt-3 max-w-xl rounded-lg bg-success-soft p-3 text-sm text-success-text">Pointer re-centred. If it is still off in some places, calibrate again.</p>}
           <label className="mt-5 flex items-center gap-2 text-sm text-fg">
             <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={quick} onChange={(e) => setQuick(e.target.checked)} />
             Quick 5-point calibration (less accurate)
@@ -225,6 +288,9 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
               <Button size="lg" onClick={() => setStep("setup")}>Continue</Button>
             ) : (
               <Button size="lg" onClick={() => void t.start()} loading={t.phase === "starting"}>{t.phase === "error" ? "Try again" : "Start camera"}</Button>
+            )}
+            {t.calibration && t.phase === "running" && (
+              <Button size="lg" variant="secondary" onClick={() => void quickFix()}>Re-centre pointer (2 seconds)</Button>
             )}
             {t.calibration && (
               <Button size="lg" variant="secondary" asChild>
@@ -271,7 +337,7 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
                 <div><dt className="text-muted">Samples kept</dt><dd className="font-semibold tabular-nums text-fg">{model.sampleCount}</dd></div>
               </dl>
               <p className="mt-4 text-sm text-muted">
-                Measured on 4 test points that weren&apos;t used for learning.{" "}
+                Measured on {quality.points.length} test points that weren&apos;t used for learning.{" "}
                 {quality.rating === "poor" ? "Try better lighting, keep your head still, and recalibrate." : "Large buttons and snap-to-button will feel accurate."}
               </p>
             </div>
