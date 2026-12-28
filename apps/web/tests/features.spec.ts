@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 
 test("device check runs real browser checks", async ({ page }) => {
   await page.goto("/control-studio");
-  await expect(page.getByText(/of \d+ checks ready/)).toBeVisible({ timeout: 10_000 });
+  // Chrome alone needs about 4 s to list cameras and microphones on the dev Mac; the whole check takes 8 to 10 s there.
+  await expect(page.getByText(/of \d+ checks ready/)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Secure connection").first()).toBeVisible();
   await expect(page.getByText("Text-to-speech").first()).toBeVisible();
   await page.getByRole("button", { name: "Run device check again" }).click();
