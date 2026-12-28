@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld("frhaDesktop", {
   moveCursor: (x, y) => ipcRenderer.send("frha:move", Number(x), Number(y)),
   click: () => ipcRenderer.invoke("frha:click"),
   fullscreen: (on) => ipcRenderer.invoke("frha:fullscreen", !!on),
+  /** Named, allow-listed shortcuts only (e.g. "zoom:mic-toggle"). */
+  shortcut: (name) => ipcRenderer.invoke("frha:shortcut", String(name)),
   onStop: (cb) => {
     const h = () => cb();
     ipcRenderer.on("frha:stop", h);

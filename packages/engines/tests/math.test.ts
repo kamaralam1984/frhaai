@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OneEuroFilter, ridgeFit, solve } from "../src/math";
+import { MedianFilter2D, OneEuro2D, OneEuroFilter, gazeFilterParams, ridgeFit, solve } from "../src/math";
 
 describe("solve", () => {
   it("solves a 3x3 system", () => {
@@ -40,5 +40,34 @@ describe("OneEuroFilter", () => {
     for (let i = 0; i < 10; i++) out = f.filter(0, i * 33);
     for (let i = 10; i < 40; i++) out = f.filter(500, i * 33);
     expect(out).toBeGreaterThan(480);
+  });
+});
+
+describe("gaze smoothing", () => {
+  // Deterministic noise, roughly normal, sd 1
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const noise = () => (rnd() + rnd() + rnd() + rnd() - 2) * Math.sqrt(3);
+  const run = (params: { minCutoff: number; beta: number }, median: boolean) => {
+    const f = new OneEuro2D(params.minCutoff, params.beta);
+    const m = new MedianFilter2D(5);
+    const xs: number[] = [];
+    for (let i = 0; i < 600; i++) {
+      const spike = i % 40 === 0 ? 400 : 0;
+      const p = { x: (i < 300 ? 300 : 1100) + noise() * 45 + spike, y: 0 };
+      const q = median ? m.filter(p.x, p.y) : p;
+      xs.push(f.filter(q.x, q.y, i * 33).x);
+    }
+    const still = xs.slice(100, 300);
+    const step = still.slice(1).map((v, i) => Math.abs(v - still[i]!));
+    return { travel: step.reduce((a, b) => a + b, 0) / step.length, settle: xs.slice(300).findIndex((v) => v > 1020) * 33 };
+  };
+  it("is several times calmer than the old settings and still follows a look across the screen", () => {
+    const before = run({ minCutoff: 0.8, beta: 0.0191 }, false);
+    const after = run(gazeFilterParams(0.45), true);
+    console.log({ before, after });
+    expect(after.travel).toBeLessThan(before.travel / 4);
+    expect(after.settle).toBeGreaterThan(0);
+    expect(after.settle).toBeLessThan(900);
   });
 });

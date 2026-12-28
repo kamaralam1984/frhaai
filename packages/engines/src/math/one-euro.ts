@@ -50,6 +50,31 @@ export class OneEuroFilter {
   }
 }
 
+/** Median of the last few points: removes single-frame spikes without softening real eye jumps. */
+export class MedianFilter2D {
+  private buf: { x: number; y: number }[] = [];
+  constructor(private size = 5) {}
+  filter(x: number, y: number) {
+    this.buf.push({ x, y });
+    if (this.buf.length > this.size) this.buf.shift();
+    const mid = (v: number[]) => v.sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
+    return { x: mid(this.buf.map((p) => p.x)), y: mid(this.buf.map((p) => p.y)) };
+  }
+  reset() {
+    this.buf = [];
+  }
+}
+
+/**
+ * One Euro settings for gaze in CSS pixels, from a 0 (smooth) … 1 (responsive) slider.
+ * beta multiplies speed in px/s, and webcam jitter alone reaches hundreds of px/s,
+ * so it has to stay small or the filter switches itself off.
+ */
+export function gazeFilterParams(responsiveness: number) {
+  const k = Math.min(Math.max(responsiveness, 0), 1);
+  return { minCutoff: 0.12 + k * 0.9, beta: 0.0003 + k * 0.003 };
+}
+
 export class OneEuro2D {
   private fx: OneEuroFilter;
   private fy: OneEuroFilter;

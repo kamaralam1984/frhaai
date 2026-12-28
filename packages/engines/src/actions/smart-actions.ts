@@ -7,14 +7,16 @@
 
 // No "skip ad": YouTube ignores script clicks on its Skip button, so we don't offer a button that can't work.
 export type MediaAction = "play-pause" | "next-item" | "previous-item" | "volume-up" | "volume-down" | "mute" | "fullscreen";
-export type ReactionAction = "like" | "love" | "react-laugh" | "react-wow" | "react-sad" | "react-angry" | "react-care" | "clap" | "fire" | "save";
+export type ReactionAction = "like" | "love" | "react-laugh" | "react-wow" | "react-sad" | "react-angry" | "react-care" | "clap" | "fire" | "react-party" | "save";
 export type PageAction = "top" | "close";
-export type SmartAction = MediaAction | ReactionAction | PageAction;
+export type MeetingAction = "mic-toggle" | "camera-toggle" | "raise-hand" | "captions" | "open-chat" | "leave-call";
+export type SmartAction = MediaAction | ReactionAction | PageAction | MeetingAction;
 
 export const MEDIA_ACTIONS: readonly MediaAction[] = ["play-pause", "next-item", "previous-item", "volume-up", "volume-down", "mute", "fullscreen"];
-export const REACTION_ACTIONS: readonly ReactionAction[] = ["like", "love", "react-laugh", "react-wow", "react-sad", "react-angry", "react-care", "clap", "fire", "save"];
+export const REACTION_ACTIONS: readonly ReactionAction[] = ["like", "love", "react-laugh", "react-wow", "react-sad", "react-angry", "react-care", "clap", "fire", "react-party", "save"];
 export const PAGE_ACTIONS: readonly PageAction[] = ["top", "close"];
-export const SMART_ACTIONS: readonly SmartAction[] = [...MEDIA_ACTIONS, ...REACTION_ACTIONS, ...PAGE_ACTIONS];
+export const MEETING_ACTIONS: readonly MeetingAction[] = ["mic-toggle", "camera-toggle", "raise-hand", "captions", "open-chat", "leave-call"];
+export const SMART_ACTIONS: readonly SmartAction[] = [...MEDIA_ACTIONS, ...REACTION_ACTIONS, ...PAGE_ACTIONS, ...MEETING_ACTIONS];
 
 export const REACTION_EMOJI: Record<ReactionAction, string> = {
   like: "👍",
@@ -26,6 +28,7 @@ export const REACTION_EMOJI: Record<ReactionAction, string> = {
   "react-care": "🤗",
   clap: "👏",
   fire: "🔥",
+  "react-party": "🎉",
   save: "🔖",
 };
 
@@ -46,10 +49,21 @@ export const SMART_ACTION_LABELS: Record<SmartAction, string> = {
   "react-care": "🤗 Care",
   clap: "👏 Clap",
   fire: "🔥 Fire",
+  "react-party": "🎉 Celebrate",
   save: "🔖 Save / bookmark",
   top: "⤒ Back to top",
   close: "✕ Close pop-up",
+  "mic-toggle": "🎙 Mic on / off",
+  "camera-toggle": "📷 Camera on / off",
+  "raise-hand": "✋ Raise / lower hand",
+  captions: "💬 Captions on / off",
+  "open-chat": "🗨 Open chat",
+  "leave-call": "📞 Leave call (do it twice)",
 };
+
+export function isMeetingAction(a: string): a is MeetingAction {
+  return (MEETING_ACTIONS as readonly string[]).includes(a);
+}
 
 export function isSmartAction(a: string): a is SmartAction {
   return (SMART_ACTIONS as readonly string[]).includes(a);
@@ -59,7 +73,7 @@ export function isReaction(a: string): a is ReactionAction {
   return (REACTION_ACTIONS as readonly string[]).includes(a);
 }
 
-export type Site = "youtube" | "instagram" | "facebook" | "x" | "linkedin" | "whatsapp" | "other";
+export type Site = "youtube" | "instagram" | "facebook" | "x" | "linkedin" | "whatsapp" | "meet" | "zoom" | "other";
 
 export function detectSite(host = location.hostname): Site {
   const h = host.replace(/^www\.|^m\./, "");
@@ -69,13 +83,18 @@ export function detectSite(host = location.hostname): Site {
   if (/(^|\.)(x|twitter)\.com$/.test(h)) return "x";
   if (/(^|\.)linkedin\.com$/.test(h)) return "linkedin";
   if (/^web\.whatsapp\.com$/.test(h)) return "whatsapp";
+  if (h === "meet.google.com") return "meet";
+  if (/(^|\.)zoom\.(us|com)$/.test(h)) return "zoom";
   return "other";
 }
 
 /** What each action does per site — shown in settings so people know what to expect. */
 export const SITE_GUIDE: { site: string; actions: Partial<Record<SmartAction, string>> }[] = [
   { site: "YouTube", actions: { "play-pause": "Play / pause", "next-item": "Next video (Shorts: next short)", like: "👍 Like", love: "👍 Like + ❤️ on screen", fullscreen: "Theatre / full screen", mute: "Mute" } },
-  { site: "Instagram", actions: { like: "❤️ Like post or reel", love: "❤️ Like post or reel", save: "🔖 Save", "next-item": "Next post / reel", "play-pause": "Play / pause reel" } },
+  { site: "Instagram", actions: { like: "❤️ Like post or reel", love: "❤️ Like post or reel", save: "🔖 Save", "next-item": "Next post, reel or story", "previous-item": "Previous post, reel or story", "play-pause": "Play / pause reel", mute: "Reel sound on / off" } },
+  { site: "Google Meet", actions: { "mic-toggle": "Mic on / off", "camera-toggle": "Camera on / off", "raise-hand": "✋ Raise / lower hand", captions: "Captions", "open-chat": "Chat", love: "💖 reaction", like: "👍 reaction", clap: "👏 reaction", "react-laugh": "😂 reaction", "react-wow": "😮 reaction", "react-party": "🎉 reaction", "leave-call": "Leave (do it twice)" } },
+  { site: "Zoom (browser)", actions: { "mic-toggle": "Mute / unmute", "camera-toggle": "Start / stop video", "raise-hand": "✋ Raise hand", "open-chat": "Chat", love: "❤️ reaction", like: "👍 reaction", clap: "👏 reaction", "react-laugh": "😂 reaction", "react-wow": "😮 reaction", "react-party": "🎉 reaction", "leave-call": "Leave (do it twice)" } },
+  { site: "Zoom app (Frha desktop)", actions: { "mic-toggle": "Mute / unmute (shortcut)", "camera-toggle": "Start / stop video (shortcut)", "raise-hand": "✋ Raise / lower hand (shortcut)", "open-chat": "Chat (shortcut)", "leave-call": "Leave (do it twice)" } },
   { site: "Facebook", actions: { like: "👍 Like", love: "❤️ Love", "react-laugh": "😂 Haha", "react-wow": "😮 Wow", "react-sad": "😢 Sad", "react-angry": "😡 Angry", "react-care": "🤗 Care", "next-item": "Next post" } },
   { site: "X (Twitter)", actions: { like: "❤️ Like", love: "❤️ Like", save: "🔖 Bookmark", "next-item": "Next post" } },
   { site: "LinkedIn", actions: { like: "👍 Like", love: "❤️ Love", clap: "👏 Celebrate", "react-laugh": "😂 Funny", "react-care": "🤝 Support", "next-item": "Next post" } },
@@ -275,6 +294,120 @@ async function doSave(site: Site): Promise<SmartResult> {
   return { ok: true, message: "Saved", emoji };
 }
 
+// ---------- meetings (Google Meet, Zoom web) ----------
+
+/** First visible button whose aria-label / title / text matches. */
+function buttonByLabel(patterns: RegExp[]): HTMLElement | null {
+  const btns = $$("button, [role='button'], [role='menuitem']").filter(visible);
+  for (const re of patterns) {
+    const hit = btns.find((b) => re.test((b.getAttribute("aria-label") || b.getAttribute("title") || b.textContent || "").trim()));
+    if (hit) return hit;
+  }
+  return null;
+}
+
+const MEET: Record<Exclude<MeetingAction, "leave-call">, RegExp[]> = {
+  "mic-toggle": [/^turn (off|on) microphone/i, /microphone/i],
+  "camera-toggle": [/^turn (off|on) camera/i, /camera/i],
+  "raise-hand": [/^(raise|lower) hand/i],
+  captions: [/^turn (on|off) captions/i, /captions/i],
+  "open-chat": [/^chat with everyone/i, /^chat/i],
+};
+const ZOOM: Record<Exclude<MeetingAction, "leave-call">, RegExp[]> = {
+  "mic-toggle": [/^(un)?mute my microphone/i, /^(un)?mute$/i, /audio/i],
+  "camera-toggle": [/^(start|stop) my video/i, /^(start|stop) video/i],
+  "raise-hand": [/^(raise|lower) hand/i],
+  captions: [/caption/i],
+  "open-chat": [/open the chat panel/i, /^chat/i],
+};
+
+let leaveArmedAt = 0;
+
+async function doMeeting(site: Site, action: MeetingAction): Promise<SmartResult> {
+  if (site !== "meet" && site !== "zoom") return { ok: false, message: "Open Google Meet or Zoom in the browser for meeting actions" };
+  if (action === "leave-call") {
+    // Leaving is hard to undo: the same gesture must be done twice within 4 seconds.
+    const now = Date.now();
+    if (now - leaveArmedAt > 4000) {
+      leaveArmedAt = now;
+      return { ok: true, message: "Do it again within 4 seconds to leave the call" };
+    }
+    leaveArmedAt = 0;
+    const btn = buttonByLabel(site === "meet" ? [/^leave call/i] : [/^leave$/i, /^leave meeting/i, /^end/i]);
+    if (!btn) return { ok: false, message: "Leave button not found" };
+    press(btn);
+    if (site === "zoom") {
+      const confirm = await waitFor(() => buttonByLabel([/^leave meeting/i]), 1500);
+      if (confirm) press(confirm);
+    }
+    return { ok: true, message: "Left the call" };
+  }
+  const map = site === "meet" ? MEET : ZOOM;
+  let btn = buttonByLabel(map[action]);
+  if (!btn && site === "zoom" && action === "raise-hand") {
+    // Zoom keeps Raise Hand inside the Reactions menu.
+    const menu = buttonByLabel([/^reactions/i]);
+    if (menu) {
+      press(menu);
+      btn = await waitFor(() => buttonByLabel([/^raise hand/i, /^lower hand/i]), 1500);
+    }
+  }
+  if (!btn) return { ok: false, message: "That control isn't on screen — move the mouse over the call once" };
+  const label = (btn.getAttribute("aria-label") || btn.textContent || "").trim().replace(/\s*\(.*\)$/, "");
+  press(btn);
+  return { ok: true, message: label || "Done" };
+}
+
+const MEETING_EMOJI: Partial<Record<ReactionAction, { meet: RegExp[]; zoom: RegExp[] }>> = {
+  love: { meet: [/💖|heart/i], zoom: [/^heart/i, /❤/] },
+  like: { meet: [/👍|thumbs up/i], zoom: [/^thumbs up/i, /👍/] },
+  clap: { meet: [/👏|clap/i], zoom: [/^clap/i, /👏/] },
+  "react-laugh": { meet: [/😂|tears of joy|laugh/i], zoom: [/tears of joy|joy/i, /😂/] },
+  "react-wow": { meet: [/😮|surprised|open mouth/i], zoom: [/open mouth/i, /😮/] },
+  "react-party": { meet: [/🎉|party|celebrat/i], zoom: [/party|tada/i, /🎉/] },
+  "react-sad": { meet: [/😢|crying|sad/i], zoom: [] },
+};
+
+async function doMeetingReaction(site: "meet" | "zoom", action: ReactionAction): Promise<SmartResult> {
+  const emoji = REACTION_EMOJI[action];
+  const pats = MEETING_EMOJI[action]?.[site];
+  if (!pats?.length) return { ok: true, message: `${emoji} shown on screen (no such reaction in this call)`, emoji };
+  let btn = buttonByLabel(pats);
+  if (!btn) {
+    const open = buttonByLabel(site === "meet" ? [/^send a reaction/i, /reaction/i] : [/^reactions/i]);
+    if (open) {
+      press(open);
+      btn = await waitFor(() => buttonByLabel(pats), 1500);
+    }
+  }
+  if (!btn) return { ok: false, message: `Couldn't open reactions — showed ${emoji} on screen`, emoji };
+  press(btn);
+  return { ok: true, message: `Sent ${emoji} to the call`, emoji };
+}
+
+// ---------- Instagram stories & reels ----------
+
+function instagramStep(dir: 1 | -1): string | null {
+  if (location.pathname.startsWith("/stories")) {
+    const b = buttonByLabel(dir === 1 ? [/^next$/i] : [/^(go back|previous)$/i]);
+    if (b) {
+      press(b);
+      return dir === 1 ? "Next story" : "Previous story";
+    }
+  }
+  if (location.pathname.startsWith("/reels") || location.pathname.startsWith("/reel/")) {
+    // Reels scroll inside their own container, one screen per reel.
+    const v = mainVideo();
+    let el: HTMLElement | null = v?.parentElement ?? null;
+    while (el && !(el.scrollHeight > el.clientHeight + 20 && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el = el.parentElement;
+    if (el) {
+      el.scrollBy({ top: dir * el.clientHeight, behavior: "smooth" });
+      return dir === 1 ? "Next reel" : "Previous reel";
+    }
+  }
+  return null;
+}
+
 // ---------- media ----------
 
 async function doMedia(site: Site, action: MediaAction): Promise<SmartResult> {
@@ -299,6 +432,10 @@ async function doMedia(site: Site, action: MediaAction): Promise<SmartResult> {
       return { ok: true, message: "Paused" };
     }
     case "next-item": {
+      if (site === "instagram") {
+        const m = instagramStep(1);
+        if (m) return { ok: true, message: m };
+      }
       if (site === "youtube") {
         const btn = shorts ? document.querySelector<HTMLElement>("#navigation-button-down button") : document.querySelector<HTMLElement>(".ytp-next-button");
         if (btn && visible(btn)) {
@@ -310,6 +447,10 @@ async function doMedia(site: Site, action: MediaAction): Promise<SmartResult> {
       return { ok: true, message: "Next" };
     }
     case "previous-item": {
+      if (site === "instagram") {
+        const m = instagramStep(-1);
+        if (m) return { ok: true, message: m };
+      }
       if (site === "youtube" && shorts) {
         const btn = document.querySelector<HTMLElement>("#navigation-button-up button");
         if (btn && visible(btn)) {
@@ -332,6 +473,13 @@ async function doMedia(site: Site, action: MediaAction): Promise<SmartResult> {
       return { ok: true, message: `Volume ${Math.round(v.volume * 100)}%` };
     }
     case "mute": {
+      if (site === "instagram") {
+        const ig = buttonByLabel([/^toggle audio/i, /audio is (muted|playing)/i]) ?? clickable(nearestCenter($$("svg[aria-label^='Audio is']")));
+        if (ig) {
+          press(ig);
+          return { ok: true, message: "Sound on / off" };
+        }
+      }
       const yt = site === "youtube" ? document.querySelector<HTMLElement>(".ytp-mute-button") : null;
       if (yt && visible(yt)) {
         press(yt);
@@ -379,7 +527,9 @@ function doPage(action: PageAction): SmartResult {
 export async function runSmartAction(action: SmartAction, site: Site = detectSite()): Promise<SmartResult> {
   try {
     if ((MEDIA_ACTIONS as readonly string[]).includes(action)) return await doMedia(site, action as MediaAction);
+    if (isMeetingAction(action)) return await doMeeting(site, action);
     if (action === "save") return await doSave(site);
+    if (isReaction(action) && (site === "meet" || site === "zoom")) return await doMeetingReaction(site, action);
     if (isReaction(action)) return await doReaction(site, action);
     return doPage(action as PageAction);
   } catch {

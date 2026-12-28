@@ -12,8 +12,8 @@ import { ActionDispatcher, type LogEntry } from "@frha/engines/fusion";
 import { HandGestureEngine, type HandFrame, type HandGestureEmit } from "@frha/engines/hand-gesture";
 import { VoiceEngine, VoskProvider, WebSpeechProvider, type SpeechProvider, type VoiceCommand, type VoiceTranscript } from "@frha/engines/voice";
 import { runAction, type AppAction } from "@/lib/engines/action-runner";
-import { isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
-import { defaultInputSettings, loadInputSettings, saveInputSettings, type InputSettings } from "@/lib/engines/input-settings";
+import { isMeetingAction, isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
+import { ACTION_LABELS, defaultInputSettings, loadInputSettings, saveInputSettings, type InputSettings } from "@/lib/engines/input-settings";
 import { startSosAlarm, stopSosAlarm } from "@/lib/engines/sos";
 import { speak } from "@/lib/speech";
 
@@ -136,6 +136,7 @@ const Ctx = createContext<TrackingCtx | null>(null);
 export function TrackingProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const videoRef = useRef<HTMLVideoElement>(null);
+  const leaveArmedRef = useRef(0);
   const cameraRef = useRef<CameraEngine | null>(null);
   const faceRef = useRef<FaceEngine | null>(null);
   const eyeRef = useRef<EyeTrackingEngine | null>(null);
@@ -277,6 +278,20 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
       }
       if (action === "help") return announce("Try: scroll down, go back, click, open keyboard, stop. नीचे, वापस, रुको.");
       const label = { voice: "Voice", blink: "Blink", face: "Head", hand: "Hand", eye: "Eyes", keyboard: "Key", touch: "Touch" }[e.source];
+      const desk = (window as unknown as { frhaDesktop?: { shortcut?: (n: string) => Promise<boolean> } }).frhaDesktop;
+      if (isMeetingAction(action) && desk?.shortcut) {
+        // Desktop app: control the Zoom app with its own shortcuts. Leaving still needs two gestures.
+        if (action === "leave-call") {
+          const now = Date.now();
+          if (now - leaveArmedRef.current > 4000) {
+            leaveArmedRef.current = now;
+            return announce(`${label}: Do it again within 4 seconds to leave the call`);
+          }
+          leaveArmedRef.current = 0;
+        }
+        void desk.shortcut(`zoom:${action}`).then((ok) => announce(`${label}: ${ok ? ACTION_LABELS[action] : "Shortcut not available"}`));
+        return;
+      }
       if (isSmartAction(action)) {
         // Reactions and media act on the page (per site) and show an on-screen effect.
         void runSmartAction(action).then((r) => {

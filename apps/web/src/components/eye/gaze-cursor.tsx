@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { DwellSelector, TargetIndex, activate, findSnapTarget } from "@frha/engines/actions";
+import { DwellSelector, GlidePointer, TargetIndex, activate, findSnapTarget } from "@frha/engines/actions";
 import { useTracking } from "@/lib/engines/tracking-provider";
 import { recordConfirmed } from "@/lib/engines/calibration-store";
 
@@ -33,7 +33,7 @@ export function GazeCursor() {
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "disabled"] });
 
     let target = { x: innerWidth / 2, y: innerHeight / 2 };
-    let shown = { ...target };
+    const glide = new GlidePointer();
     let raf = 0;
     let lowConfidence = false;
     const C = 2 * Math.PI * 16;
@@ -80,7 +80,7 @@ export function GazeCursor() {
         dwell.reset();
         return;
       }
-      const snap = lowConfidence ? null : findSnapTarget(index, g.x, g.y, { radius: settings.snapRadius }, now);
+      const snap = lowConfidence ? null : findSnapTarget(index, g.x, g.y, { radius: settings.snapRadius, current: highlighted.current }, now);
       target = snap ? { x: snap.x, y: snap.y } : { x: g.x, y: g.y };
       setHighlight(snap?.el ?? null);
       const st = dwell.update(snap?.el ?? null, now);
@@ -96,7 +96,7 @@ export function GazeCursor() {
     });
 
     const loop = () => {
-      shown = { x: shown.x + (target.x - shown.x) * 0.35, y: shown.y + (target.y - shown.y) * 0.35 };
+      const shown = glide.step(target, performance.now());
       if (dotRef.current) {
         dotRef.current.style.transform = `translate3d(${shown.x}px, ${shown.y}px, 0)`;
         dotRef.current.dataset.low = lowConfidence ? "true" : "false";

@@ -1,6 +1,6 @@
 import "../../src/ui.css";
-import { MEDIA_ACTIONS, REACTION_ACTIONS, SMART_ACTION_LABELS } from "@frha/engines/actions";
-import { BLINK_GESTURES, GESTURE_NAMES, HEAD_GESTURES, defaultGestureActions, defaultSettings, getSettings, saveSettings } from "../../src/messages";
+import { MEDIA_ACTIONS, MEETING_ACTIONS, REACTION_ACTIONS, SMART_ACTION_LABELS } from "@frha/engines/actions";
+import { BLINK_GESTURES, BROWSER_ACTIONS, BROWSER_ACTION_LABELS, GESTURE_NAMES, HEAD_GESTURES, defaultGestureActions, defaultSettings, getSettings, saveSettings } from "../../src/messages";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -17,10 +17,12 @@ const BASIC: Record<string, string> = {
 };
 const GROUPS: [string, string[]][] = [
   ["Basic", ["none", "click", "back", "forward", "scroll-down", "scroll-up", "top", "close", "pause-tracking"]],
+  ["Browser window", [...BROWSER_ACTIONS]],
   ["Video & music", [...MEDIA_ACTIONS]],
   ["Reactions (works per app)", [...REACTION_ACTIONS]],
+  ["Meetings (Google Meet, Zoom)", [...MEETING_ACTIONS]],
 ];
-const label = (a: string) => BASIC[a] ?? SMART_ACTION_LABELS[a as keyof typeof SMART_ACTION_LABELS] ?? a;
+const label = (a: string) => BASIC[a] ?? BROWSER_ACTION_LABELS[a as keyof typeof BROWSER_ACTION_LABELS] ?? SMART_ACTION_LABELS[a as keyof typeof SMART_ACTION_LABELS] ?? a;
 
 function renderMap(boxId: string, source: "blink" | "head", gestures: readonly string[], map: Record<string, string>) {
   const box = $(boxId);
@@ -66,6 +68,7 @@ async function load() {
   const s = await getSettings();
   renderMap("blink-map", "blink", BLINK_GESTURES, s.gestureActions);
   renderMap("head-map", "head", HEAD_GESTURES, s.gestureActions);
+  $<HTMLInputElement>("smooth").value = String(1 - s.responsiveness);
   $<HTMLTextAreaElement>("blocklist").value = s.blocklist.join("\n");
   const ul = $("disabled");
   ul.innerHTML = "";
@@ -85,6 +88,9 @@ async function load() {
   }
 }
 
+$("smooth").onchange = async () => {
+  await saveSettings({ ...(await getSettings()), responsiveness: 1 - Number($<HTMLInputElement>("smooth").value) });
+};
 $("save").onclick = async () => {
   const lines = $<HTMLTextAreaElement>("blocklist").value.split("\n").map((l) => l.trim()).filter(Boolean);
   await saveSettings({ ...(await getSettings()), blocklist: lines });

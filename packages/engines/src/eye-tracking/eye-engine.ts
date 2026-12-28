@@ -1,6 +1,6 @@
 import { BaseEngine, RateMeter } from "../core";
 import type { FaceEngine, FaceFrame } from "../face/face-engine";
-import { OneEuro2D } from "../math/one-euro";
+import { MedianFilter2D, OneEuro2D, gazeFilterParams } from "../math/one-euro";
 import { predict, type CalibrationModel } from "./calibration";
 import { extractGazeFeatures, type GazeFeatures } from "./features";
 
@@ -36,6 +36,7 @@ type EyeExtra = { gaze: GazePoint; features: GazeFeatures; direction: GazeDirect
 export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
   private unsub: (() => void) | null = null;
   private filter = new OneEuro2D();
+  private spikes = new MedianFilter2D(5);
   private meter = new RateMeter(1500);
   private lastConfidence = 0;
   private lastDirection: GazeDirection = "center";
@@ -53,6 +54,7 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
     this.unsub?.();
     this.unsub = this.config.face.onFrame((f) => this.handle(f));
     this.filter.reset();
+    this.spikes.reset();
     this.meter.reset();
   }
 
@@ -80,6 +82,7 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
   setModel(model: CalibrationModel | null) {
     this.config = { ...this.config, model };
     this.filter.reset();
+    this.spikes.reset();
     this.emitStatus();
   }
 
@@ -105,9 +108,8 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
   }
 
   private applyResponsiveness(r: number) {
-    const k = Math.min(Math.max(r, 0), 1);
-    // smooth: minCutoff 0.15, beta 0.002 … responsive: minCutoff 1.6, beta 0.04
-    this.filter.set(0.15 + k * 1.45, 0.002 + k * 0.038);
+    const p = gazeFilterParams(r);
+    this.filter.set(p.minCutoff, p.beta);
   }
 
   private handle(frame: FaceFrame) {
@@ -127,8 +129,9 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
     const confidence = this.confidence(f, model, eyesClosed);
     this.lastConfidence = confidence;
     // Hold the cursor still while eyes are closed (blinks shouldn't fling it).
-    const sm = eyesClosed ? null : this.filter.filter(raw.x, raw.y, frame.timestamp);
-    if (!sm) return;
+    if (eyesClosed) return;
+    const med = this.spikes.filter(raw.x, raw.y);
+    const sm = this.filter.filter(med.x, med.y, frame.timestamp);
     const w = model.screen.width;
     const h = model.screen.height;
     const g: GazePoint = {

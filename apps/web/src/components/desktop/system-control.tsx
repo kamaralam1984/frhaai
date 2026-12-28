@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Monitor, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { GlidePointer } from "@frha/engines/actions";
 import { useTracking } from "@/lib/engines/tracking-provider";
 
 interface FrhaDesktop {
@@ -56,14 +57,22 @@ export function SystemControl() {
     let lastClick = 0;
     let armed = true;
     let last = 0;
-    const toScreen = (x: number, y: number) => ({ x: window.screenX + x, y: window.screenY + (window.outerHeight - window.innerHeight) + y });
+    const glide = new GlidePointer();
+    // Calibrated in full screen: gaze is already in display coordinates, wherever this window is now.
+    const cal = t.calibration?.screen;
+    const fullScreen = !!cal && Math.abs(cal.width - window.screen.width) < 20 && window.screen.height - cal.height < 60;
+    const toScreen = (x: number, y: number) =>
+      fullScreen
+        ? { x, y: y + window.screen.height - cal.height }
+        : { x: window.screenX + x, y: window.screenY + (window.outerHeight - window.innerHeight) + y };
     const unGaze = t.subscribeGaze((g) => {
       if (t.paused || g.confidence < 0.35) return;
       const now = performance.now();
       const p = toScreen(g.x, g.y);
       if (now - last > 33) {
         last = now;
-        desktop.moveCursor(p.x, p.y);
+        const s = glide.step(p, now);
+        desktop.moveCursor(s.x, s.y);
       }
       if (!anchor || Math.hypot(p.x - anchor.x, p.y - anchor.y) > 45) {
         if (anchor && Math.hypot(p.x - anchor.x, p.y - anchor.y) > 90) armed = true;

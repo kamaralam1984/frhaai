@@ -34,6 +34,18 @@ export const GESTURE_NAMES: Record<string, string> = {
   smile: "Smile",
 };
 
+/** Browser window controls. Pages can't reach the real tab strip, so the service worker does these. */
+export const BROWSER_ACTIONS = ["previous-tab", "next-tab", "new-tab", "close-tab", "minimize"] as const;
+export type BrowserAction = (typeof BROWSER_ACTIONS)[number];
+export const BROWSER_ACTION_LABELS: Record<BrowserAction, string> = {
+  "previous-tab": "◀ Previous tab",
+  "next-tab": "Next tab ▶",
+  "new-tab": "＋ New tab",
+  "close-tab": "✕ Close tab",
+  minimize: "— Minimize",
+};
+export const isBrowserAction = (a: string): a is BrowserAction => (BROWSER_ACTIONS as readonly string[]).includes(a);
+
 export const defaultGestureActions: Record<string, string> = {
   "blink:long-blink": "click",
   "blink:double-blink": "none",
@@ -88,6 +100,7 @@ export type Msg =
   | { type: "offscreen:gesture"; source: "blink" | "head"; gesture: string }
   | { type: "content:gaze"; x: number; y: number; confidence: number; screenW: number; screenH: number; settings: ExtSettings }
   | { type: "content:gesture"; source: "blink" | "head"; gesture: string }
+  | { type: "content:browser"; action: BrowserAction }
   | { type: "content:hide" }
   | { type: "calibration:saved" };
 

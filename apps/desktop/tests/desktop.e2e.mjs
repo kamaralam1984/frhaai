@@ -36,6 +36,10 @@ try {
   const log = await win.evaluate(() => window.frhaDesktop.dryLog());
   check("cursor moves are validated and clamped; clicks reach the OS layer", JSON.stringify(log) === JSON.stringify([["move", 100, 120], ["move", 0, scr.height - 1], ["click"]].map((x) => x)) || (log.length === 3 && log[1][1] === 0 && log[2][0] === "click"), JSON.stringify(log));
   await win.getByRole("heading", { name: "System-wide control" }).waitFor({ timeout: 20000 });
+  const okZoom = await win.evaluate(() => window.frhaDesktop.shortcut("zoom:mic-toggle"));
+  const badKey = await win.evaluate(() => window.frhaDesktop.shortcut("cmd+q"));
+  const log2 = await win.evaluate(() => window.frhaDesktop.dryLog());
+  check("Zoom app shortcuts work; unknown key combos are refused", okZoom === true && badKey === false && JSON.stringify(log2.at(-1)) === JSON.stringify(["shortcut", "zoom:mic-toggle"]), JSON.stringify(log2.at(-1)));
   check("System-wide control panel appears only inside the desktop app", true);
   const disabled = await win.getByRole("button", { name: "Start system-wide control" }).isDisabled();
   check("system-wide control can't start before camera + calibration", disabled);

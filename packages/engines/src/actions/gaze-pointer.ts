@@ -12,6 +12,10 @@ export interface SnapOptions {
   root?: ParentNode;
   /** Elements to ignore (e.g. the cursor itself) */
   ignore?: (el: Element) => boolean;
+  /** Currently snapped element: kept until another one is clearly closer, so the pointer doesn't hop between neighbours. */
+  current?: HTMLElement | null;
+  /** How much closer (px) another element must be to take over from `current`. Default 35. */
+  stickiness?: number;
 }
 
 interface Cached {
@@ -72,7 +76,52 @@ export function findSnapTarget(index: TargetIndex, x: number, y: number, opts: S
     }
   }
   if (!best || bestD > opts.radius) return null;
+  const held = opts.current && opts.current !== best.el ? index.get(opts, now).find((c) => c.el === opts.current) : undefined;
+  if (held) {
+    const d = distToRect(x, y, held.rect);
+    const h = held.rect, b = best.rect;
+    // A small button inside a big card must still be reachable while the card is held.
+    const nested = b.left >= h.left && b.right <= h.right && b.top >= h.top && b.bottom <= h.bottom;
+    if (!nested && d <= opts.radius && d - bestD < (opts.stickiness ?? 35)) {
+      best = held;
+      bestD = d;
+    }
+  }
   return { el: best.el, x: best.rect.left + best.rect.width / 2, y: best.rect.top + best.rect.height / 2, distance: bestD };
+}
+
+/**
+ * Moves the visible pointer towards its target at a calm, limited speed instead of jumping.
+ * Time-based, so it looks the same at any frame rate.
+ */
+export class GlidePointer {
+  private pos: { x: number; y: number } | null = null;
+  private last = 0;
+  /** tauMs: easing time constant. maxSpeed: px per second. restPx: ignore target drift smaller than this. */
+  constructor(private opts = { tauMs: 110, maxSpeed: 1800, restPx: 1 }) {}
+
+  step(target: { x: number; y: number }, now: number) {
+    if (!this.pos) {
+      this.pos = { ...target };
+      this.last = now;
+      return { ...this.pos };
+    }
+    const dt = Math.min(Math.max(now - this.last, 0), 100);
+    this.last = now;
+    const dx = target.x - this.pos.x;
+    const dy = target.y - this.pos.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > this.opts.restPx) {
+      const move = Math.min(dist * (1 - Math.exp(-dt / this.opts.tauMs)), (this.opts.maxSpeed * dt) / 1000);
+      this.pos.x += (dx / dist) * move;
+      this.pos.y += (dy / dist) * move;
+    }
+    return { ...this.pos };
+  }
+
+  reset() {
+    this.pos = null;
+  }
 }
 
 export interface DwellOptions {

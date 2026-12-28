@@ -1,6 +1,6 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
-import { DwellSelector, TargetIndex, activate, findSnapTarget, isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
-import { getSettings, isBlocked, isRestricted, type ExtSettings, type Msg } from "../src/messages";
+import { DwellSelector, GlidePointer, TargetIndex, activate, findSnapTarget, isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
+import { BROWSER_ACTIONS, BROWSER_ACTION_LABELS, getSettings, isBlocked, isBrowserAction, isRestricted, type BrowserAction, type ExtSettings, type Msg } from "../src/messages";
 
 /**
  * Runs on every page: draws the gaze pointer, snaps to controls, dwell/blink clicks,
@@ -16,7 +16,15 @@ export default defineContentScript({
     let ring: SVGCircleElement | null = null;
     let corner: HTMLDivElement | null = null;
     let confirmBox: HTMLDivElement | null = null;
-    let pending: HTMLElement | null = null;
+    let pending: (() => void) | null = null;
+    let bar: HTMLDivElement | null = null;
+    let barEdgeSince: number | null = null;
+    let barLastUsed = 0;
+    /** Button of ours (dialog or browser bar) currently under the gaze. */
+    let hotButton: HTMLButtonElement | null = null;
+    const glide = new GlidePointer();
+    let glideTarget = { x: innerWidth / 2, y: innerHeight / 2 };
+    let raf = 0;
     let highlighted: HTMLElement | null = null;
     let paused = false;
     let cornerSince: number | null = null;
@@ -42,6 +50,11 @@ export default defineContentScript({
           .dot[data-paused=true]{opacity:.3;filter:grayscale(1)}
           .corner{position:fixed;left:0;top:0;width:90px;height:90px;border-bottom-right-radius:90px;background:rgba(23,105,170,.1);font:600 10px system-ui;color:#1769aa;padding:6px;box-sizing:border-box;letter-spacing:.05em}
           .confirm{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.5);pointer-events:auto;font:16px system-ui}
+          .confirm[hidden]{display:none} /* display:flex above would otherwise beat the hidden attribute */
+          .bar{position:fixed;left:50%;top:0;transform:translateX(-50%);display:flex;gap:12px;padding:14px;background:#fff;border-radius:0 0 18px 18px;box-shadow:0 12px 32px rgba(0,0,0,.35);pointer-events:auto;max-width:calc(100vw - 200px);box-sizing:border-box}
+          .bar[hidden]{display:none}
+          .bar button{min-height:76px;min-width:0;flex:1 1 150px;padding:0 14px;border-radius:12px;font:600 16px system-ui;border:2px solid #cfd5dd;background:#fff;color:#17202a;cursor:pointer}
+          button[data-hot]{outline:4px solid #1769aa;outline-offset:2px}
           .card{background:#fff;color:#17202a;border-radius:14px;padding:24px;max-width:440px;width:90%;box-shadow:0 20px 40px rgba(0,0,0,.3)}
           .card h2{margin:0 0 6px;font-size:20px}
           .card p{margin:0 0 18px;color:#5e6a7b}
@@ -50,22 +63,35 @@ export default defineContentScript({
           .row button.yes{background:#1769aa;color:#fff;border-color:#1769aa}
         </style>
         <div class="corner" part="corner">REST</div>
+        <div class="bar" role="toolbar" aria-label="Browser controls" hidden>${BROWSER_ACTIONS.map((a) => `<button data-action="${a}">${BROWSER_ACTION_LABELS[a]}</button>`).join("")}</div>
         <div class="dot"><svg viewBox="0 0 40 40" width="100%" height="100%"><circle cx="20" cy="20" r="16" fill="rgba(23,105,170,.18)" stroke="#fff" stroke-width="2.5"/><circle class="ring" cx="20" cy="20" r="16" fill="none" stroke="#1769aa" stroke-width="4" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C}" transform="rotate(-90 20 20)"/><circle cx="20" cy="20" r="3.5" fill="#1769aa" stroke="#fff" stroke-width="1.5"/></svg></div>
         <div class="confirm" hidden><div class="card" role="alertdialog" aria-label="Confirm action"><h2>Submit this form?</h2><p>This page may send personal or payment information. Confirm only if you meant to.</p><div class="row"><button class="yes" data-gaze-target>Yes · हाँ</button><button class="no" data-gaze-target>No · नहीं</button></div></div></div>`;
       dot = root.querySelector(".dot");
       ring = root.querySelector(".ring");
       corner = root.querySelector(".corner");
       confirmBox = root.querySelector(".confirm");
+      bar = root.querySelector(".bar");
+      bar?.querySelectorAll<HTMLButtonElement>("button").forEach((b) => b.addEventListener("click", () => browser(b.dataset.action as BrowserAction)));
       root.querySelector(".yes")?.addEventListener("click", () => resolve(true));
       root.querySelector(".no")?.addEventListener("click", () => resolve(false));
       document.documentElement.append(host);
+      const loop = () => {
+        const p = glide.step(glideTarget, performance.now());
+        if (dot) dot.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)`;
+        raf = requestAnimationFrame(loop);
+      };
+      raf = requestAnimationFrame(loop);
     }
 
     function hide() {
-      highlighted?.style.removeProperty("outline");
-      highlighted = null;
+      cancelAnimationFrame(raf);
+      glide.reset();
+      setHighlight(null);
+      hotButton = null;
+      pending = null;
+      barEdgeSince = null;
       host?.remove();
-      host = dot = corner = confirmBox = null;
+      host = dot = corner = confirmBox = bar = null;
       ring = null;
       dwell.reset();
     }
@@ -94,17 +120,87 @@ export default defineContentScript({
     function select(el: HTMLElement) {
       if (el.matches('input[type="password"]')) return; // never auto-interact with password fields
       if (isRisky(el)) {
-        pending = el;
-        if (confirmBox) confirmBox.hidden = false;
+        ask("Submit this form?", "This page may send personal or payment information. Confirm only if you meant to.", () => activate(el));
         return;
       }
       activate(el);
     }
 
+    function ask(title: string, text: string, onYes: () => void) {
+      if (!confirmBox) return;
+      confirmBox.querySelector("h2")!.textContent = title;
+      confirmBox.querySelector("p")!.textContent = text;
+      pending = onYes;
+      confirmBox.hidden = false;
+    }
+
     function resolve(yes: boolean) {
       if (confirmBox) confirmBox.hidden = true;
-      if (yes && pending) activate(pending);
+      const run = pending;
       pending = null;
+      if (yes) run?.();
+    }
+
+    /** Tab and window controls. The real buttons are outside the page, so the service worker does the work. */
+    function browser(action: BrowserAction) {
+      if (bar) bar.hidden = true;
+      const go = () => void chrome.runtime.sendMessage({ type: "content:browser", action } satisfies Msg).catch(() => {});
+      if (action === "close-tab") return ask("Close this tab?", "Anything you typed on this page and didn't save will be lost.", go);
+      if (action === "minimize") return ask("Minimize the window?", "To bring it back, close your eyes for 2 seconds.", go);
+      go();
+    }
+
+    /** Our own buttons live in a closed shadow root, so hit-test them directly. */
+    function updateButtons(box: HTMLElement, x: number, y: number, now: number) {
+      setHighlight(null);
+      let hit: HTMLButtonElement | null = null;
+      let best = 20;
+      for (const b of box.querySelectorAll<HTMLButtonElement>("button")) {
+        const r = b.getBoundingClientRect();
+        const d = Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top - y, 0, y - r.bottom)) - (b === hotButton ? 15 : 0);
+        if (d <= best) {
+          best = d;
+          hit = b;
+        }
+      }
+      setHot(hit);
+      const st = dwell.update(hit, now);
+      if (ring) ring.style.strokeDashoffset = String(C * (1 - st.progress));
+      const r = hit?.getBoundingClientRect();
+      if (st.selected) st.selected.click();
+      return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x, y };
+    }
+
+    function setHot(b: HTMLButtonElement | null) {
+      if (hotButton === b) return;
+      hotButton?.removeAttribute("data-hot");
+      b?.setAttribute("data-hot", "");
+      hotButton = b;
+    }
+
+    /** Looking at (or above) the top edge for a moment opens the browser bar; looking away closes it. */
+    function updateBar(x: number, y: number, now: number, active: boolean) {
+      if (!bar) return;
+      if (!active) {
+        bar.hidden = true;
+        barEdgeSince = null;
+        return;
+      }
+      if (!bar.hidden) {
+        const r = bar.getBoundingClientRect();
+        if (y < r.bottom + 70 && x > r.left - 70 && x < r.right + 70) barLastUsed = now;
+        else if (now - barLastUsed > 900) bar.hidden = true;
+        return;
+      }
+      if (y <= Math.max(16, innerHeight * 0.025) && x > 100) {
+        barEdgeSince ??= now;
+        if (now - barEdgeSince > 600) {
+          bar.hidden = false;
+          barLastUsed = now;
+          barEdgeSince = null;
+          dwell.reset();
+        }
+      } else barEdgeSince = null;
     }
 
     function onGaze(m: Extract<Msg, { type: "content:gaze" }>) {
@@ -135,8 +231,15 @@ export default defineContentScript({
       }
 
       let tx = x, ty = y;
-      if (!paused && !low && !(confirmBox && !confirmBox.hidden)) {
-        const snap = findSnapTarget(index, x, y, { radius: s.snapRadius }, now);
+      const asking = !!confirmBox && !confirmBox.hidden;
+      if (!low || paused) updateBar(x, y, now, !paused && !asking);
+      if (confirmBox && asking && !low) {
+        ({ x: tx, y: ty } = updateButtons(confirmBox, x, y, now));
+      } else if (bar && !bar.hidden && !low) {
+        ({ x: tx, y: ty } = updateButtons(bar, x, y, now));
+      } else if (!paused && !low && !asking) {
+        setHot(null);
+        const snap = findSnapTarget(index, x, y, { radius: s.snapRadius, current: highlighted }, now);
         if (snap) {
           tx = snap.x;
           ty = snap.y;
@@ -145,29 +248,14 @@ export default defineContentScript({
         const st = dwell.update(snap?.el ?? null, now);
         if (ring) ring.style.strokeDashoffset = String(C * (1 - st.progress));
         if (st.selected) select(st.selected);
-      } else if (confirmBox && !confirmBox.hidden) {
-        // The dialog lives in a closed shadow root, so hit-test its two buttons directly.
-        setHighlight(null);
-        const btns = Array.from(confirmBox.querySelectorAll<HTMLButtonElement>("button"));
-        const hit = btns.find((b) => {
-          const r = b.getBoundingClientRect();
-          return x >= r.left - 20 && x <= r.right + 20 && y >= r.top - 20 && y <= r.bottom + 20;
-        }) ?? null;
-        if (hit) {
-          const r = hit.getBoundingClientRect();
-          tx = r.left + r.width / 2;
-          ty = r.top + r.height / 2;
-        }
-        const st = dwell.update(hit, now);
-        if (ring) ring.style.strokeDashoffset = String(C * (1 - st.progress));
-        if (st.selected) st.selected.click();
       } else {
+        setHot(null);
         setHighlight(null);
         dwell.reset();
         if (ring) ring.style.strokeDashoffset = String(C);
       }
+      glideTarget = { x: tx, y: ty };
       if (dot) {
-        dot.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
         dot.dataset.low = String(low);
         dot.dataset.paused = String(paused);
       }
@@ -216,13 +304,14 @@ export default defineContentScript({
       lastAction.set(action, now);
 
       if (confirmBox && !confirmBox.hidden) {
-        if (action === "click") resolve(true);
+        if (action === "click") hotButton?.click(); // only the answer being looked at
         return;
       }
       switch (action) {
         case "click":
           if (source === "blink" && gesture === "long-blink" && s.blinkClick === false) return;
-          if (highlighted) select(highlighted);
+          if (hotButton) hotButton.click();
+          else if (highlighted) select(highlighted);
           return;
         case "back":
           history.back();
@@ -241,6 +330,7 @@ export default defineContentScript({
           if (corner) corner.textContent = paused ? "RESUME" : "REST";
           return toast(paused ? "⏸ Paused — do it again to resume" : "▶ Resumed");
       }
+      if (isBrowserAction(action)) return browser(action);
       if (!isSmartAction(action)) return;
       const r = await runSmartAction(action);
       if (r.emoji) {

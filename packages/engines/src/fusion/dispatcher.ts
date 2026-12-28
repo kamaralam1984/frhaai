@@ -37,6 +37,7 @@ export const defaultDispatcherConfig: DispatcherConfig = {
     // A second like within this window would un-like; keep reactions and media toggles calm.
     like: 1500, love: 1500, "react-laugh": 1500, "react-wow": 1500, "react-sad": 1500, "react-angry": 1500, "react-care": 1500, clap: 1200, fire: 1200, save: 1500,
     "play-pause": 900, mute: 900, fullscreen: 1200, "next-item": 800, "previous-item": 800, "volume-up": 250, "volume-down": 250,
+    "mic-toggle": 1200, "camera-toggle": 1200, "raise-hand": 1200, captions: 1200, "open-chat": 1200, "react-party": 1200, "leave-call": 700,
   },
   conflictWindowMs: 250,
   dangerous: ["sos"],

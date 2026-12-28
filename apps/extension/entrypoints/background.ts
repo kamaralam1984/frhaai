@@ -1,5 +1,5 @@
 import { defineBackground } from "wxt/utils/define-background";
-import { getModel, getSettings, isRestricted, type ExtStatus, type Msg } from "../src/messages";
+import { getModel, getSettings, isBlocked, isRestricted, type BrowserAction, type ExtStatus, type Msg } from "../src/messages";
 
 /**
  * Service worker: owns the offscreen document (camera + vision), relays gaze points to the
@@ -61,11 +61,43 @@ export default defineBackground(() => {
     if (prev !== null && prev !== activeTabId) await chrome.tabs.sendMessage(prev, { type: "content:hide" } satisfies Msg).catch(() => {});
   }
 
+  // Chrome's own new-tab page doesn't allow extensions, so the pointer would vanish there.
+  const NEW_TAB_URL = "https://www.google.com/";
+  let minimizedWindowId: number | null = null;
+
+  async function browserAction(action: BrowserAction, tab: chrome.tabs.Tab) {
+    if (tab.id === undefined) return;
+    if (action === "minimize") {
+      await chrome.windows.update(tab.windowId, { state: "minimized" });
+      minimizedWindowId = tab.windowId;
+      return;
+    }
+    if (action === "new-tab") {
+      await chrome.tabs.create({ url: NEW_TAB_URL, windowId: tab.windowId, index: tab.index + 1 });
+      return;
+    }
+    // Only move to tabs where the pointer works; otherwise a hands-free user would be stuck.
+    const settings = await getSettings();
+    const all = await chrome.tabs.query({ windowId: tab.windowId });
+    const usable = all.filter((t) => t.id === tab.id || (!isRestricted(t.url) && !isBlocked(t.url ?? "", settings)));
+    const i = usable.findIndex((t) => t.id === tab.id);
+    const step = action === "next-tab" ? 1 : -1;
+    const other = usable.length > 1 ? usable[(i + step + usable.length) % usable.length] : undefined;
+    if (other?.id !== undefined) await chrome.tabs.update(other.id, { active: true });
+    if (action === "close-tab") {
+      if (!other) await chrome.tabs.create({ url: NEW_TAB_URL, windowId: tab.windowId });
+      await chrome.tabs.remove(tab.id);
+    }
+  }
+
+  chrome.windows.onFocusChanged.addListener((id) => {
+    if (id === minimizedWindowId) minimizedWindowId = null;
+  });
   chrome.tabs.onActivated.addListener(() => void refreshActiveTab());
   chrome.windows.onFocusChanged.addListener(() => void refreshActiveTab());
   void refreshActiveTab();
 
-  chrome.runtime.onMessage.addListener((msg: Msg, _sender, reply) => {
+  chrome.runtime.onMessage.addListener((msg: Msg, sender, reply) => {
     switch (msg.type) {
       case "popup:start":
         void start().then(() => reply(status));
@@ -96,7 +128,16 @@ export default defineBackground(() => {
         ).catch(() => {});
         return false;
       }
+      case "content:browser":
+        if (sender.tab) void browserAction(msg.action, sender.tab).catch(() => {});
+        return false;
       case "offscreen:gesture":
+        if (minimizedWindowId !== null && msg.source === "blink" && msg.gesture === "very-long-closure") {
+          const id = minimizedWindowId;
+          minimizedWindowId = null;
+          void chrome.windows.update(id, { state: "normal", focused: true }).catch(() => {});
+          return false;
+        }
         if (activeTabId !== null) void chrome.tabs.sendMessage(activeTabId, { type: "content:gesture", source: msg.source, gesture: msg.gesture } satisfies Msg).catch(() => {});
         return false;
       case "calibration:saved":

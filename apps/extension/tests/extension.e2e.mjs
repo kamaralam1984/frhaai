@@ -76,6 +76,10 @@ try {
   const appeared = await site.waitForFunction(() => !!document.querySelector("html > div[data-gaze-ignore]"), null, { timeout: 30000 }).then(() => true).catch(() => false);
   check("gaze pointer appears on a normal website", appeared);
 
+  // The confirm dialog must stay invisible until a risky click: nothing of ours may cover the page.
+  const covered = await site.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest("[data-gaze-ignore]"));
+  check("confirm dialog does not cover the page by default", appeared && !covered);
+
   // 4. Blocklisted page: no pointer
   await site.goto(`${BASE}/login`);
   await site.bringToFront();
@@ -92,6 +96,41 @@ try {
   const after = await site.evaluate(() => !!document.querySelector("html > div[data-gaze-ignore]"));
   const st2 = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "popup:status" }));
   check("stop removes the pointer and turns tracking off", !after && st2.state === "off", JSON.stringify(st2));
+
+  // 6. Browser bar, driven with made-up gaze points (camera tracking is off here)
+  await popup.close();
+  await site.bringToFront();
+  const tabs = () => sw.evaluate(() => chrome.tabs.query({}).then((ts) => ts.map((t) => ({ id: t.id, active: t.active, url: t.pendingUrl || t.url }))));
+  const siteTab = (await tabs()).find((t) => t.url.includes("/pricing"));
+  const look = (tabId, x, y, ms) =>
+    sw.evaluate(async ({ tabId, x, y, ms }) => {
+      const { settings: saved } = await chrome.storage.local.get("settings");
+      const settings = { dwellMs: 700, snapRadius: 80, responsiveness: 0.45, blinkClick: true, restCorner: true, cursorSize: 36, blocklist: [], disabledSites: [], gestureActions: {}, ...saved };
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        await chrome.tabs.sendMessage(tabId, { type: "content:gaze", x, y, confidence: 1, screenW: 1280, screenH: 800, settings }).catch(() => {});
+        await new Promise((r) => setTimeout(r, 33));
+      }
+    }, { tabId, x, y, ms });
+  const ours = (x, y) => site.evaluate(([x, y]) => !!document.elementFromPoint(x, y)?.closest("[data-gaze-ignore]"), [x, y]);
+  await look(siteTab.id, 640, 500, 500);
+  check("browser bar is closed while reading the page", !(await ours(640, 50)));
+  await look(siteTab.id, 640, 0, 900);
+  check("looking at the top edge opens the browser bar", await ours(640, 50));
+  await look(siteTab.id, 640, 500, 1300);
+  check("looking away closes the browser bar", !(await ours(640, 50)));
+  const n0 = (await tabs()).length;
+  await look(siteTab.id, 640, 0, 750);
+  await look(siteTab.id, 640, 50, 1300);
+  const t1 = await tabs();
+  check("New tab opens a page where the pointer works", t1.length === n0 + 1 && /^https:\/\/www\.google\.com/.test(t1.find((t) => t.active)?.url ?? ""), JSON.stringify(t1));
+  await site.bringToFront();
+  await look(siteTab.id, 640, 500, 1300);
+  await look(siteTab.id, 820, 0, 750);
+  await look(siteTab.id, 820, 50, 1300);
+  check("Close tab asks first", (await tabs()).length === n0 + 1 && (await ours(640, 400)));
+  await look(siteTab.id, 540, 440, 1500);
+  check("Close tab closes after Yes", !(await tabs()).some((t) => t.id === siteTab.id));
 } catch (err) {
   check("unexpected error", false, String(err?.message ?? err));
 } finally {

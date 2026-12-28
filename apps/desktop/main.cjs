@@ -90,6 +90,40 @@ ipcMain.handle("frha:fullscreen", (_e, on) => {
   return win?.isFullScreen() ?? false;
 });
 
+// Zoom desktop app shortcuts (Zoom's own defaults). Only these names are accepted — no arbitrary keys.
+const SHORTCUTS = {
+  darwin: {
+    "zoom:mic-toggle": ["LeftSuper", "LeftShift", "A"],
+    "zoom:camera-toggle": ["LeftSuper", "LeftShift", "V"],
+    "zoom:raise-hand": ["LeftAlt", "Y"],
+    "zoom:open-chat": ["LeftSuper", "LeftShift", "H"],
+    "zoom:leave-call": ["LeftSuper", "W"],
+  },
+  other: {
+    "zoom:mic-toggle": ["LeftAlt", "A"],
+    "zoom:camera-toggle": ["LeftAlt", "V"],
+    "zoom:raise-hand": ["LeftAlt", "Y"],
+    "zoom:open-chat": ["LeftAlt", "H"],
+    "zoom:leave-call": ["LeftAlt", "Q"],
+  },
+};
+
+ipcMain.handle("frha:shortcut", async (_e, name) => {
+  const table = SHORTCUTS[process.platform === "darwin" ? "darwin" : "other"];
+  const keys = typeof name === "string" ? table[name] : undefined;
+  if (!keys) return false;
+  if (DRY_RUN) {
+    dryLog.push(["shortcut", name]);
+    return true;
+  }
+  const n = await input();
+  n.keyboard.config.autoDelayMs = 0;
+  const k = keys.map((x) => n.Key[x]);
+  await n.keyboard.pressKey(...k);
+  await n.keyboard.releaseKey(...k);
+  return true;
+});
+
 ipcMain.handle("frha:dry-log", () => (DRY_RUN ? dryLog.slice(-50) : null));
 
 app.whenReady().then(() => {
