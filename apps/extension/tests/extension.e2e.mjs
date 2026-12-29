@@ -66,10 +66,27 @@ try {
   await cal.waitForFunction(() => document.querySelector("#face")?.textContent === "Detected", null, { timeout: 60000 });
   check("calibration page starts camera and detects a face", true);
   await cal.click("#go");
-  await cal.waitForFunction(() => /Saved\.|didn't finish/.test(document.querySelector("#result")?.textContent ?? ""), null, { timeout: 150000 });
-  const resultText = await cal.textContent("#result");
-  check("calibration completes and reports measured accuracy", /Saved\..*average error \d+px/.test(resultText ?? ""), resultText ?? "");
+  await cal.waitForFunction(() => !document.querySelector("#done").hidden || /didn't finish/.test(document.querySelector("#result")?.textContent ?? ""), null, { timeout: 150000 });
+  const resultText = `${await cal.textContent("#donetitle")} ${await cal.textContent("#donetext")}`;
+  check("calibration completes and reports measured accuracy", /Saved.*misses by \d+ px/i.test(resultText ?? ""), resultText ?? "");
   check("still photo is not reported as good accuracy", !/Accuracy: good/.test(resultText ?? ""));
+  check("the finished screen replaces the camera screen", (await cal.isVisible("#startnow")) && (await cal.isVisible("#again")) && !(await cal.isVisible("#camcard")) && !(await cal.isVisible("#start")));
+  // A poor run must not replace a better earlier one.
+  const better = (px) => cal.evaluate(async (px) => {
+    const { model } = await chrome.storage.local.get("model");
+    if (px) await chrome.storage.local.set({ model: { ...model, createdAt: 7, validation: { ...model.validation, rating: "good", meanErrorPx: px } } });
+    return model.createdAt;
+  }, px);
+  await better(1);
+  await cal.click("#again");
+  await cal.waitForSelector("#go:not([hidden])", { timeout: 60000 });
+  await cal.waitForFunction(() => document.querySelector("#face")?.textContent === "Detected", null, { timeout: 30000 });
+  await cal.click("#go");
+  await cal.waitForSelector("#done:not([hidden])", { timeout: 150000 });
+  check("a better earlier calibration is kept", (await better()) === 7 && /earlier calibration was better/.test(await cal.textContent("#donetitle")), await cal.textContent("#donetext"));
+  await cal.click("#usenew");
+  await cal.waitForFunction(() => document.querySelector("#usenew").hidden);
+  check("unless the person chooses the new one", (await better()) !== 7);
   const calErrors = await errors();
   check("calibrating leaves no errors in Chrome's list", calErrors.length === 0, calErrors.join(" | "));
   await cal.close();

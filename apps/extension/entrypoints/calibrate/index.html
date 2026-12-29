@@ -4,8 +4,18 @@
   <body>
     <main id="intro" style="max-width:640px;margin:10vh auto;padding:24px" class="stack">
       <h1 style="font-size:24px">Calibrate Frha AI</h1>
-      <p class="muted">Allow the camera when asked. Then look at each dot until it shrinks. Near the end you'll be asked to move your head while looking at a dot. It takes about 45 seconds. Calibrate in a normal browser window (not full screen) so the pointer matches web pages. Video never leaves this computer.</p>
-      <div class="card stack">
+      <section id="done" class="card stack" hidden>
+        <h2 id="donetitle" style="margin:0;font-size:19px"></h2>
+        <p id="donetext" style="margin:0"></p>
+        <ul id="tips" class="muted" style="margin:0;padding-left:18px"></ul>
+        <div class="row" style="justify-content:flex-start;flex-wrap:wrap;gap:8px">
+          <button id="startnow" class="primary">▶ Start eye control · शुरू करें</button>
+          <button id="again">Calibrate again · दोबारा करें</button>
+          <button id="usenew" hidden>Use the new one anyway</button>
+        </div>
+      </section>
+      <p id="how" class="muted">Allow the camera when asked. Then look at each dot until it shrinks. Near the end you'll be asked to move your head while looking at a dot. It takes about 45 seconds. Calibrate in a normal browser window (not full screen) so the pointer matches web pages. Video never leaves this computer.</p>
+      <div class="card stack" id="camcard">
         <div class="row"><span>Camera</span><span id="cam" class="badge">Off</span></div>
         <label class="row" id="pickrow" hidden style="gap:12px"><span>Use this camera</span><select id="pick" style="min-height:36px;max-width:65%;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:0 8px"></select></label>
         <p id="pickhint" class="muted" hidden style="margin:0">You can plug in a USB camera now; it appears in the list. Put it in the middle, just above or below the screen, facing you, and leave it there: after moving it, calibrate again. · USB कैमरा लगाएँ, वह सूची में आ जाएगा।</p>

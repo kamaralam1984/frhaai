@@ -1,9 +1,9 @@
 import "../../src/quiet-logs";
 import "../../src/ui.css";
 import { CameraEngine } from "@frha/engines/camera";
-import { EyeTrackingEngine, evaluate, fitCalibration, thirteenPointGrid, validationPoints, viewportPlace, type CalibrationSample, type GazeFeatures } from "@frha/engines/eye-tracking";
+import { EyeTrackingEngine, evaluate, fitCalibration, thirteenPointGrid, validationPoints, viewportPlace, type CalibrationModel, type CalibrationSample, type GazeFeatures } from "@frha/engines/eye-tracking";
 import { FaceEngine } from "@frha/engines/face";
-import { getCamera, type CameraChoice, type Msg } from "../../src/messages";
+import { getCamera, getModel, type CameraChoice, type ExtStatus, type Msg } from "../../src/messages";
 
 /**
  * Visible extension page: grants camera permission to the extension (so the offscreen
@@ -71,6 +71,7 @@ face.onPresence((p) => {
 });
 
 $("start").onclick = async () => {
+  showDone(false);
   try {
     $("cam").textContent = "Starting…";
     if (camera.getStatus().state === "idle") await camera.init({ width: 1280, height: 720, deviceId: (await getCamera())?.id });
@@ -120,7 +121,51 @@ function showStart(on: boolean) {
 $("go").onclick = () => void calibrate(true);
 $("goany").onclick = () => void calibrate(false);
 
+/** The finished screen instead of the camera's (which is off again and would look like nothing happened). */
+function showDone(on: boolean) {
+  $("done").hidden = !on;
+  for (const id of ["how", "camcard", "start"]) $(id).hidden = on;
+}
+$("again").onclick = () => $("start").click();
+$("startnow").onclick = async () => {
+  $("result").textContent = "Starting…";
+  const s = (await chrome.runtime.sendMessage({ type: "popup:start" } satisfies Msg)) as ExtStatus;
+  $("result").textContent = s.state === "error" ? (s.error ?? "Could not start.") : "Started. Now open any website: the pointer appears there, not on this page. · अब कोई भी वेबसाइट खोलें।";
+};
+
+async function save(model: CalibrationModel, used: CameraChoice | undefined) {
+  await chrome.storage.local.set({ model, ...(used ? { camera: used } : {}) });
+  await chrome.runtime.sendMessage({ type: "calibration:saved" } satisfies Msg).catch(() => {});
+}
+
+/** Say how it went, and keep an earlier calibration that was clearly better than a poor new one. */
+async function finish(model: CalibrationModel, used: CameraChoice | undefined, fps: number) {
+  const q = model.validation!;
+  const old = await getModel();
+  const oldQ = old?.validation;
+  const same = !!old && (await getCamera())?.id === used?.id && !!old.owner === !!model.owner && old.screen.width === model.screen.width;
+  const keep = q.rating === "poor" && same && !!oldQ && oldQ.meanErrorPx < q.meanErrorPx * 0.8;
+  if (!keep) await save(model, used);
+  $("donetitle").textContent = keep ? "Your earlier calibration was better, so it is kept" : q.rating === "poor" ? "⚠️ Saved, but not accurate yet" : "✅ Calibration saved · हो गया";
+  $("donetext").textContent = `${keep ? `This time the pointer missed by ${q.meanErrorPx} px on average, earlier by ${oldQ!.meanErrorPx} px.` : `Accuracy: ${q.rating}. The pointer misses by ${q.meanErrorPx} px on average.`} ${model.owner ? "🔒 Only your face can control. " : ""}To click: look at a button, then close both eyes twice.`;
+  const tips: string[] = [];
+  if (fps < 15) tips.push(`The camera gave only ${Math.round(fps)} pictures a second because the computer is busy. Close other heavy programs and tabs first.`);
+  if (q.rating === "poor") {
+    tips.push("Light on your face from the front, no bright window behind you. · रोशनी सामने से हो।");
+    tips.push("Sit 50–70 cm from the screen, and look at each dot until it has shrunk and moved on. · हर बिंदु को छोटा होने तक देखें।");
+    tips.push("Without glasses reflections if you can; tilt the lamp or the screen a little.");
+  }
+  $("tips").replaceChildren(...tips.map((t) => Object.assign(document.createElement("li"), { textContent: t })));
+  $("usenew").hidden = !keep;
+  $("usenew").onclick = async () => {
+    await save(model, used);
+    $("usenew").hidden = true;
+    $("result").textContent = "The new calibration is used now.";
+  };
+}
+
 async function calibrate(onlyMe: boolean) {
+  let ok = false;
   $("intro").hidden = true;
   $("stage").hidden = false;
   const W = innerWidth, H = innerHeight;
@@ -129,9 +174,14 @@ async function calibrate(onlyMe: boolean) {
       $("step").textContent = "Preparing…";
       await face.learnFace();
     }
+    let frames = 0;
+    const began = performance.now();
+    const off = face.onFrame(() => frames++);
     const calib = await collect(thirteenPointGrid(W, H), "Calibrating");
     const middle = [{ x: Math.round(W / 2), y: Math.round(H / 2) }];
     calib.push(...(await collect(middle, "Keep looking at the dot and slowly turn your head left, right, up and down. If you can't, just keep looking.", true)));
+    off();
+    const fps = (frames * 1000) / (performance.now() - began);
     const screen = { width: W, height: H, dpr: devicePixelRatio };
     const measured = fitCalibration(calib, screen);
     const val = await collect(validationPoints(W, H), "Checking accuracy");
@@ -146,10 +196,8 @@ async function calibrate(onlyMe: boolean) {
       if (!owner) throw new Error("Your face couldn't be recognised clearly. Sit alone in front of the camera in good light and try again.");
       model.owner = owner;
     }
-    const used = chosen();
-    await chrome.storage.local.set({ model, ...(used ? { camera: used } : {}) });
-    await chrome.runtime.sendMessage({ type: "calibration:saved" } satisfies Msg).catch(() => {});
-    $("result").textContent = `Saved. Accuracy: ${validation.rating} (average error ${validation.meanErrorPx}px, ${validation.errorPctDiag}% of screen). ${onlyMe ? "🔒 Only your face can control now. " : ""}Close this tab and press Start in the Frha AI popup. To click: look at a button, then close both eyes twice.`;
+    await finish(model, chosen(), fps);
+    ok = true;
   } catch (err) {
     $("result").textContent = `Calibration didn't finish: ${(err as Error).message}`;
   } finally {
@@ -162,8 +210,10 @@ async function calibrate(onlyMe: boolean) {
     for (const id of ["view", "pickrow", "pickhint"]) $(id).hidden = true;
     $("cam").textContent = "Off";
     $("cam").className = "badge";
-    $("start").hidden = false;
+    $("face").textContent = "—";
+    $("face").className = "badge";
     showStart(false);
+    showDone(ok);
   }
 }
 
