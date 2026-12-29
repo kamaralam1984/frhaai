@@ -2,6 +2,11 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [Unreleased]
+### Fixed (website, desktop app and extension 0.9.1)
+- **Double blinks were often missed** unless the eyes were squeezed shut, because closed eyes also read as looking down. They are now recognised by the quick movement of the lids, also when the eyes close lightly or look at the bottom of the page.
+- A blink also counts when the gaze slips off a small button now and then, and the extension says so when a blink was seen but no button was aimed at.
+
 ## [1.8.0-beta] — 2026-12-29 — Aim with the eyes, click with two blinks
 ### Changed (website, desktop app and extension 0.9.0)
 - **Nothing is clicked by just looking any more.** Look at something, then close both eyes twice. "Also click by just looking" brings the old way back. Saved settings move over, unless the double blink already had another job.

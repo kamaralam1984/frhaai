@@ -223,7 +223,7 @@ const LIDS_MS = 120;
  */
 export class AimMemory<T> {
   private seen: { on: T | null; x: number; y: number; t: number }[] = [];
-  constructor(private windowMs = 450) {}
+  constructor(private windowMs = 600) {}
 
   note(on: T | null, x: number, y: number, now: number) {
     this.seen.push({ on, x, y, t: now });
@@ -234,10 +234,12 @@ export class AimMemory<T> {
   before(blinkStart: number): { on: T; x: number; y: number } | null {
     const until = blinkStart - LIDS_MS;
     const seen = this.seen.filter((s) => s.t <= until && s.t > until - this.windowMs);
-    const count = new Map<T | null, number>();
-    for (const s of seen) count.set(s.on, (count.get(s.on) ?? 0) + 1);
-    const [on] = [...count].sort((a, b) => b[1] - a[1])[0] ?? [null];
-    if (on === null) return null;
+    const count = new Map<T, number>();
+    for (const s of seen) if (s.on !== null) count.set(s.on, (count.get(s.on) ?? 0) + 1);
+    const best = [...count].sort((a, b) => b[1] - a[1])[0];
+    // An unsteady gaze slips off a small control now and then; a third of the time is aiming at it.
+    if (!best || best[1] < seen.length / 3) return null;
+    const on = best[0];
     const at = seen.filter((s) => s.on === on);
     const mean = (k: "x" | "y") => at.reduce((sum, s) => sum + s[k], 0) / at.length;
     return { on, x: mean("x"), y: mean("y") };

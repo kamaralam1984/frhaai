@@ -50,6 +50,8 @@ export interface BlinkSample {
   reliable: boolean;
   /** false when the head is turned enough to hide part of one eye: no winks then */
   frontal?: boolean;
+  /** The lids can be read although `reliable` is false (looking down): enough for quick blinks, not for long ones */
+  lids?: boolean;
 }
 
 export interface BlinkEmit {
@@ -109,6 +111,55 @@ class EyeRange {
   }
 }
 
+/**
+ * Two quick blinks in a row, by the shape of the movement: both lids jump up from where they were just now
+ * and come back at once. Measured against the last second instead of a fixed "shut" level, so it also works
+ * when the eyes close only lightly, are narrow, or look down (closed eyes read as looking down, too).
+ */
+class QuickBlinks {
+  private recent: { t: number; l: number; r: number }[] = [];
+  private closed: { since: number; l: number; r: number; uneven: boolean } | null = null;
+  private last: { start: number; end: number } | null = null;
+
+  /** Returns when the first of the two blinks began, once the second one ends. */
+  update(t: number, l: number, r: number, cfg: BlinkConfig): number | null {
+    if (this.recent.length && t - this.recent.at(-1)!.t > 400) this.reset();
+    this.recent.push({ t, l, r });
+    while (t - this.recent[0]!.t > 1300) this.recent.shift();
+    if (t - this.recent[0]!.t < 400) return null;
+    if (!this.closed) {
+      const restL = quantile(this.recent.map((s) => s.l), 0.3);
+      const restR = quantile(this.recent.map((s) => s.r), 0.3);
+      if (rise(l, r, restL, restR) >= jump(restL, restR, cfg)) this.closed = { since: t, l: restL, r: restR, uneven: Math.abs(l - restL - (r - restR)) > 0.35 };
+      return null;
+    }
+    const c = this.closed;
+    if (rise(l, r, c.l, c.r) > jump(c.l, c.r, cfg) * 0.55) {
+      if (Math.abs(l - c.l - (r - c.r)) > 0.35) c.uneven = true; // one eye only
+      // The lids stay down: a glance downwards or a long closure, not a blink.
+      if (t - c.since > cfg.longBlinkMs) this.reset();
+      return null;
+    }
+    this.closed = null;
+    const d = t - c.since;
+    if (d < cfg.minBlinkMs || c.uneven) return null;
+    const first = this.last;
+    if (first && t - first.end - Math.max(0, d - 150) <= cfg.doubleWindowMs) {
+      this.last = null;
+      return first.start;
+    }
+    this.last = { start: c.since, end: t };
+    return null;
+  }
+
+  reset() {
+    this.recent = [];
+    this.closed = this.last = null;
+  }
+}
+const rise = (l: number, r: number, restL: number, restR: number) => Math.min((l - restL + r - restR) / 2, Math.min(l - restL, r - restR) * 1.6);
+const jump = (restL: number, restR: number, cfg: BlinkConfig) => Math.max(0.18, cfg.closeLevel * 0.7 * (1 - (restL + restR) / 2));
+
 /** Bad frames (motion blur, a hand in front of the face) shorter than this don't cancel a closure. */
 const GAP_MS = 160;
 
@@ -123,8 +174,7 @@ export class BlinkDetector {
   private veryLongFired = false;
   private wink: { eye: "left" | "right"; since: number; fired: boolean } | null = null;
   private lastBoth = -Infinity;
-  private lastNatural = -Infinity;
-  private lastNaturalStart = 0;
+  private quick = new QuickBlinks();
   private lastAction = -Infinity;
   private naturalTimes: number[] = [];
   private lastT = -Infinity;
@@ -191,6 +241,10 @@ export class BlinkDetector {
 
   update(s: BlinkSample): BlinkEmit[] {
     const out: BlinkEmit[] = [];
+    if (s.reliable || s.lids) {
+      const startedAt = this.quick.update(s.t, s.left, s.right, this.cfg);
+      if (startedAt !== null) this.act(out, { gesture: "double-blink", t: s.t, durationMs: s.t - startedAt, confidence: 0.9, startedAt });
+    }
     if (!s.reliable) {
       // Unreliable frames never create or finish gestures, but a very short gap doesn't cancel one either.
       this.badSince ??= s.t;
@@ -249,19 +303,11 @@ export class BlinkDetector {
       }
     }
     if (!both && prevBoth && this.bothSince !== null) {
-      const began = this.bothSince;
-      const d = openedAt - began;
+      const d = openedAt - this.bothSince;
       this.bothSince = null;
       if (d >= this.cfg.minBlinkMs && d < this.cfg.longBlinkMs) {
         this.naturalTimes.push(s.t);
-        out.push({ gesture: "natural-blink", t: s.t, durationMs: d, confidence: 1 });
-        if (s.t - this.lastNatural - Math.max(0, d - 150) <= this.cfg.doubleWindowMs) {
-          this.lastNatural = -Infinity;
-          this.act(out, { gesture: "double-blink", t: s.t, durationMs: d, confidence: 0.9, startedAt: this.lastNaturalStart });
-        } else {
-          this.lastNatural = s.t;
-          this.lastNaturalStart = began;
-        }
+        out.unshift({ gesture: "natural-blink", t: s.t, durationMs: d, confidence: 1 });
       }
     }
 

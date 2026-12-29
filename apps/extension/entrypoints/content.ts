@@ -255,7 +255,7 @@ export default defineContentScript({
       const at = began === undefined ? null : aim.before(began);
       const el = began === undefined ? (hotButton ?? highlighted) : at?.on;
       aim.clear();
-      if (!el?.isConnected) return;
+      if (!el?.isConnected) return began === undefined ? undefined : toast("👀 Blink seen. Look at a button first · पहले बटन को देखें");
       flashUntil = performance.now() + 250;
       const button = el.getRootNode() !== document; // our dialog and browser bar live in a shadow root
       const asking = !!confirmBox && !confirmBox.hidden;

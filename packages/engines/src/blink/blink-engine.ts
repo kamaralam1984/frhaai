@@ -41,6 +41,7 @@ export interface BlinkSignal {
   left: number;
   right: number;
   reliable: boolean;
+  lids?: boolean;
   frontal?: boolean;
   /** Score at which this person's eyes currently count as closed */
   closeAt?: number;
@@ -169,7 +170,7 @@ export class BlinkEngine extends BaseEngine<BlinkEngineConfig, BlinkExtra> {
     if (!down) this.downSince = null;
     else if (!shut) this.downSince ??= t;
     if (down && (!shut || (this.downSince !== null && t - this.downSince > 150 && !this.closing))) {
-      return { t, left, right, closeAt, reliable: false, reason: "looking-down" };
+      return { t, left, right, closeAt, reliable: false, lids: true, reason: "looking-down" };
     }
     this.closing = shut;
     return { t, left, right, closeAt, reliable: true, frontal: Math.abs(pose.yaw) < 0.35 };
