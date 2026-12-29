@@ -30,6 +30,7 @@ export function AccountPanel({ user }: Props) {
   const upload = async () => {
     setBusy("up");
     setMsg(null);
+    // The face code never leaves the device; the server drops it too.
     const cal = syncCal ? loadCalibration() : null;
     const res = await fetch("/api/sync", {
       method: "PUT",
@@ -37,7 +38,7 @@ export function AccountPanel({ user }: Props) {
       body: JSON.stringify({
         settings: { inputs: t.inputs, eye: t.settings, a11y: readA11yPrefs(), aacTiles: loadCustomTiles() },
         syncCalibration: syncCal,
-        calibration: cal ? { screenW: cal.screen.width, screenH: cal.screen.height, model: cal, rating: cal.validation?.rating, meanErrorPx: cal.validation?.meanErrorPx } : undefined,
+        calibration: cal ? { screenW: cal.screen.width, screenH: cal.screen.height, model: { ...cal, owner: undefined }, rating: cal.validation?.rating, meanErrorPx: cal.validation?.meanErrorPx } : undefined,
       }),
     });
     setBusy(null);

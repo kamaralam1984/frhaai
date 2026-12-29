@@ -107,7 +107,7 @@ function Check({ ok, label, hint }: { ok: boolean; label: string; hint?: string 
 
 export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => void }) {
   const t = useTracking();
-  const { subscribeFeatures, setEyeControl, setSystemControl } = t;
+  const { subscribeFeatures, setEyeControl, setSystemControl, suspendLock, learnFace, learnedFace } = t;
   const samples = useRef<CalibrationSample[]>([]);
   const [step, setStep] = useState<Step>("intro");
   const [quick, setQuick] = useState(false);
@@ -119,6 +119,15 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
   const setup = useSetupCheck(step === "setup");
   const collecting = useRef<{ target: { x: number; y: number }; buf: CalibrationSample[]; headMove?: boolean } | null>(null);
   const cancelled = useRef(false);
+  const [refix, setRefix] = useState(false);
+
+  // Someone else may want to calibrate, so the lock is off here. Re-centring keeps it: that's for the owner only.
+  const open = (step === "setup" || step === "run") && !refix;
+  useEffect(() => {
+    if (!open) return;
+    suspendLock(true);
+    return () => suspendLock(false);
+  }, [open, suspendLock]);
 
   useEffect(() => {
     return subscribeFeatures((f) => {
@@ -159,7 +168,7 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
     return out;
   }, []);
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (onlyMe: boolean) => {
     cancelled.current = false;
     setStep("run");
     setFailure(null);
@@ -168,6 +177,7 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
     setSystemControl(false);
     const W = window.innerWidth, H = window.innerHeight;
     try {
+      if (onlyMe) await learnFace();
       const calib = await collectAt(quick ? fivePointGrid(W, H) : thirteenPointGrid(W, H), "calibrate");
       // Eyes on one dot while the head moves: teaches the model to tell head movement from eye movement.
       if (!quick) calib.push(...(await collectAt([{ x: Math.round(W / 2), y: Math.round(H / 2) }], "head")));
@@ -181,6 +191,11 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
       const all = [...calib, ...val];
       const m = fitCalibration(all, screen);
       m.validation = q;
+      if (onlyMe) {
+        const owner = learnedFace();
+        if (!owner) throw new Error("Your face couldn't be recognised clearly. Sit alone in front of the camera in good light and try again.");
+        m.owner = owner;
+      }
       setDot(null);
       setModel(m);
       setQuality(q);
@@ -191,8 +206,10 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
       if ((err as Error).message === "cancelled") return;
       setFailure((err as Error).message);
       setStep("failed");
+    } finally {
+      learnedFace(); // forget looks from an unfinished run
     }
-  }, [collectAt, quick, setEyeControl, setSystemControl]);
+  }, [collectAt, quick, setEyeControl, setSystemControl, learnFace, learnedFace]);
 
   const quickFix = useCallback(async () => {
     const current = t.calibration;
@@ -200,6 +217,7 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
     cancelled.current = false;
     setRecentered(false);
     setFailure(null);
+    setRefix(true);
     setStep("run");
     const wasOn = t.eyeControl;
     const systemWasOn = t.systemControl;
@@ -223,6 +241,8 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
       if ((err as Error).message === "cancelled") return;
       setFailure((err as Error).message);
       setStep("failed");
+    } finally {
+      setRefix(false);
     }
   }, [collectAt, t, setEyeControl, setSystemControl]);
 
@@ -317,11 +337,15 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
             <Check ok={setup.light === "ok"} label="Lighting" hint={setup.light === "dark" ? "It's too dark. Turn on a light in front of you." : setup.light === "bright" ? "Very bright. Avoid a window directly behind or in front of you." : "Checking…"} />
           </ul>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Button size="lg" onClick={() => void run()} disabled={!setup.face}>
-              {ready ? "Start calibration" : "Start anyway"}
+            <Button size="lg" onClick={() => void run(true)} disabled={!setup.face}>
+              {ready ? "Start calibration" : "Start anyway"}: only my face can control
             </Button>
+            <Button size="lg" variant="secondary" onClick={() => void run(false)} disabled={!setup.face}>Anyone can control</Button>
             <Button size="lg" variant="ghost" onClick={() => setStep("intro")}>Back</Button>
           </div>
+          <p className="mt-4 max-w-xl text-sm text-muted">
+            “Only my face” saves a code of 128 numbers made from your face, in this browser only. No photo is kept. You can switch it off or delete it with the calibration. It keeps other people from moving the pointer; it isn&apos;t a password.
+          </p>
           {!setup.face && <p className="mt-3 text-sm text-muted">Calibration needs your face in view.</p>}
         </>
       )}

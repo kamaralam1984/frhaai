@@ -32,14 +32,14 @@ $("start").onclick = async () => {
     video.srcObject = camera.getStream();
     await video.play();
     // Calibrating again reuses the loaded model instead of loading another copy.
-    if (face.getStatus().state === "idle") await face.init({ wasmBaseUrl: chrome.runtime.getURL("/mediapipe/wasm"), modelUrl: chrome.runtime.getURL("/models/face_landmarker.task"), video });
+    if (face.getStatus().state === "idle") await face.init({ wasmBaseUrl: chrome.runtime.getURL("/mediapipe/wasm"), modelUrl: chrome.runtime.getURL("/models/face_landmarker.task"), video, identity: { model: chrome.runtime.getURL("/models/face_recognition_sface.onnx") } });
     await face.start();
     await eye.init({ face, model: null });
     await eye.start();
     $("cam").textContent = "On";
     $("cam").className = "badge on";
     $("start").hidden = true;
-    $("go").hidden = false;
+    showStart(true);
   } catch (err) {
     $("cam").textContent = "Error";
     $("cam").className = "badge err";
@@ -72,11 +72,21 @@ async function collect(points: { x: number; y: number }[], label: string, headMo
   return out;
 }
 
-$("go").onclick = async () => {
+function showStart(on: boolean) {
+  for (const id of ["go", "goany", "why"]) $(id).hidden = !on;
+}
+$("go").onclick = () => void calibrate(true);
+$("goany").onclick = () => void calibrate(false);
+
+async function calibrate(onlyMe: boolean) {
   $("intro").hidden = true;
   $("stage").hidden = false;
   const W = innerWidth, H = innerHeight;
   try {
+    if (onlyMe) {
+      $("step").textContent = "Preparing…";
+      await face.learnFace();
+    }
     const calib = await collect(thirteenPointGrid(W, H), "Calibrating");
     const middle = [{ x: Math.round(W / 2), y: Math.round(H / 2) }];
     calib.push(...(await collect(middle, "Keep looking at the dot and slowly turn your head left, right, up and down. If you can't, just keep looking.", true)));
@@ -89,24 +99,29 @@ $("go").onclick = async () => {
     const model = fitCalibration([...calib, ...val], screen);
     model.validation = validation;
     model.place = viewportPlace(await chrome.tabs.getZoom());
+    if (onlyMe) {
+      const owner = face.learnedFace();
+      if (!owner) throw new Error("Your face couldn't be recognised clearly. Sit alone in front of the camera in good light and try again.");
+      model.owner = owner;
+    }
     await chrome.storage.local.set({ model });
     await chrome.runtime.sendMessage({ type: "calibration:saved" } satisfies Msg).catch(() => {});
-    $("result").textContent = `Saved. Accuracy: ${validation.rating} (average error ${validation.meanErrorPx}px, ${validation.errorPctDiag}% of screen). Close this tab and press Start in the Frha AI popup.`;
+    $("result").textContent = `Saved. Accuracy: ${validation.rating} (average error ${validation.meanErrorPx}px, ${validation.errorPctDiag}% of screen). ${onlyMe ? "🔒 Only your face can control now. " : ""}Close this tab and press Start in the Frha AI popup.`;
   } catch (err) {
     $("result").textContent = `Calibration didn't finish: ${(err as Error).message}`;
   } finally {
     $("stage").hidden = true;
     $("intro").hidden = false;
-    $("go").textContent = "Calibrate again";
+    face.learnedFace(); // forget looks from an unfinished run
     await eye.stop();
     await face.stop();
     await camera.stop();
     $("cam").textContent = "Off";
     $("cam").className = "badge";
     $("start").hidden = false;
-    $("go").hidden = true;
+    showStart(false);
   }
-};
+}
 
 addEventListener("keydown", (e) => {
   if (e.key === "Escape") location.reload();

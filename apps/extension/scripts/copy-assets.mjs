@@ -12,7 +12,7 @@ for (const f of readdirSync(join(mp, "wasm")).filter((n) => n.startsWith("vision
 const modelsSrc = join(root, "..", "web", "public", "models");
 const modelsOut = join(root, "public", "models");
 mkdirSync(modelsOut, { recursive: true });
-for (const f of ["face_landmarker.task"]) {
+for (const f of ["face_landmarker.task", "face_recognition_sface.onnx"]) {
   if (!existsSync(join(modelsSrc, f))) throw new Error(`missing model ${f}`);
   cpSync(join(modelsSrc, f), join(modelsOut, f));
 }

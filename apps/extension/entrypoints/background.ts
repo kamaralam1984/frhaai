@@ -60,7 +60,7 @@ export default defineBackground(() => {
     }
     chrome.tts.stop();
     if (activeTabId !== null) await chrome.tabs.sendMessage(activeTabId, { type: "content:hide" } satisfies Msg).catch(() => {});
-    setStatus({ state: "off", facePresent: false, fps: undefined, error: reason || undefined });
+    setStatus({ state: "off", facePresent: false, owner: undefined, fps: undefined, error: reason || undefined });
   }
 
   async function refreshActiveTab() {
@@ -125,7 +125,7 @@ export default defineBackground(() => {
         return true;
       case "popup:status":
         void getModel().then((m) => {
-          setStatus({ calibrated: !!m, quality: m?.validation?.rating, outdated: !!m && !m.place });
+          setStatus({ calibrated: !!m, quality: m?.validation?.rating, outdated: !!m && !m.place, lockable: !!m?.owner });
           reply(status);
         });
         return true;
@@ -134,6 +134,7 @@ export default defineBackground(() => {
         return false;
       case "offscreen:status":
         setStatus(msg.status);
+        if (msg.status.owner === "other" && activeTabId !== null) void chrome.tabs.sendMessage(activeTabId, { type: "content:stranger" } satisfies Msg).catch(() => {});
         return false;
       case "offscreen:gaze": {
         if (activeTabId === null || isRestricted(activeTabUrl)) return false;
@@ -167,7 +168,7 @@ export default defineBackground(() => {
         if (activeTabId !== null) void chrome.tabs.sendMessage(activeTabId, { type: "content:gesture", source: msg.source, gesture: msg.gesture } satisfies Msg).catch(() => {});
         return false;
       case "calibration:saved":
-        void getModel().then((m) => setStatus({ calibrated: !!m, quality: m?.validation?.rating, outdated: !!m && !m.place }));
+        void getModel().then((m) => setStatus({ calibrated: !!m, quality: m?.validation?.rating, outdated: !!m && !m.place, lockable: !!m?.owner }));
         return false;
       default:
         return false;

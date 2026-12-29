@@ -11,8 +11,10 @@
       </div>
       <div class="row" style="justify-content:flex-start;gap:8px">
         <button id="start" class="primary">Allow camera</button>
-        <button id="go" class="primary" hidden>Start calibration</button>
+        <button id="go" class="primary" hidden>Start: only my face can control</button>
+        <button id="goany" hidden>Start: anyone can control</button>
       </div>
+      <p id="why" class="muted" hidden>🔒 “Only my face” saves a code of 128 numbers made from your face, on this computer only. No photo is kept. You can switch it off in the popup.</p>
       <p id="result" role="status" aria-live="polite"></p>
     </main>
     <div id="stage" hidden style="position:fixed;inset:0;background:var(--bg);cursor:none">

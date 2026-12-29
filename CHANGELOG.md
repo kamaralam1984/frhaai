@@ -2,6 +2,13 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [1.6.0-beta] — 2026-12-29 — Only my face
+### Added (website, desktop app and extension 0.7.0)
+- **Only my face can control:** chosen when calibrating. Pointer, blinks and head movements ignore everyone else, also when several people are in view. The face code (128 numbers) stays on the device and is never synced.
+
+### Fixed
+- The extension no longer lets the vision library send usage statistics to Google (the website already blocked this).
+
 ## [1.5.0-beta] — 2026-12-29 — Fixes from real use
 ### Fixed (website and extension 0.6.0)
 - **Scrolling up** did nothing on sites with a header that stays in place (YouTube, Google, this website) or when looking at the very top edge.

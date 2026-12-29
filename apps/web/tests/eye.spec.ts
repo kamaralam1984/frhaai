@@ -23,7 +23,7 @@ async function open(urlPath: string) {
 }
 
 test("calibration runs end to end and reports measured quality", async () => {
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   const { browser, page } = await open("/calibrate");
   await page.getByRole("button", { name: "Start camera" }).click();
   await page.getByRole("button", { name: "Continue" }).click({ timeout: 60_000 });
@@ -43,6 +43,19 @@ test("calibration runs end to end and reports measured quality", async () => {
   await expect(page.getByRole("button", { name: "Turn off eye control" })).toBeVisible({ timeout: 20_000 });
   const saved = await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("frha-calibration-")));
   expect(saved).toBe(true);
+  // Only the calibrated face may control: this one can, and with someone else's code stored it can't.
+  await expect(page.getByText("ignore everyone else")).toBeVisible({ timeout: 20_000 });
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith("frha-calibration-"))!;
+    const model = JSON.parse(localStorage.getItem(key)!);
+    if (model.owner.length !== 128) throw new Error("no face code");
+    localStorage.setItem(key, JSON.stringify({ ...model, owner: [...model.owner].reverse() }));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /Start camera/ }).first().click();
+  await expect(page.getByText("Someone else is in front of the camera")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("checkbox", { name: /Only my face can control/ }).uncheck();
+  await expect(page.getByText("Someone else is in front of the camera")).toHaveCount(0);
   // Emergency stop: Esc stops everything and releases the camera.
   await page.keyboard.press("Escape");
   await expect(page.getByText("Camera is off")).toBeVisible({ timeout: 10_000 });

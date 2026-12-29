@@ -27,6 +27,8 @@ export interface CalibrationModel {
   pose: { yaw: [number, number]; pitch: [number, number]; scale: [number, number]; home?: { yaw: number; pitch: number } };
   /** Where on the display the page was while calibrating (display units), and its zoom */
   place?: ViewportPlace;
+  /** Face code (128 numbers) of the person who calibrated, when only they may control the pointer */
+  owner?: number[];
   /** Measured on held-out validation points (CSS px). Null until validated. */
   validation: CalibrationQuality | null;
   pointCount: number;
@@ -348,6 +350,7 @@ export function refitWithExtra(base: CalibrationSample[], extra: CalibrationSamp
   model.validation = prev.validation;
   model.offset = prev.offset;
   model.place = prev.place;
+  model.owner = prev.owner;
   model.pose = { home: prev.pose.home ?? model.pose.home, yaw: widen(model.pose.yaw, prev.pose.yaw), pitch: widen(model.pose.pitch, prev.pose.pitch), scale: widen(model.pose.scale, prev.pose.scale) };
   return model;
 }

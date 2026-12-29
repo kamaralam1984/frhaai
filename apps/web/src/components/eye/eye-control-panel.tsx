@@ -65,6 +65,21 @@ export function EyeControlPanel() {
         <Slider id="resp" label="Pointer smoothness" value={1 - t.settings.responsiveness} min={0} max={1} step={0.05} onChange={(v) => t.updateSettings({ responsiveness: 1 - v })} format={(v) => (v > 0.66 ? "Very smooth" : v > 0.33 ? "Balanced" : "Fast")} />
         <Slider id="snap" label="Snap to buttons" value={t.settings.snapRadius} min={0} max={200} step={10} onChange={(v) => t.updateSettings({ snapRadius: v })} format={(v) => (v === 0 ? "Off" : `${v} px`)} />
         <Slider id="size" label="Pointer size" value={t.settings.cursorSize} min={24} max={72} step={4} onChange={(v) => t.updateSettings({ cursorSize: v })} format={(v) => `${v} px`} />
+        <label className="flex items-start gap-3 border-t border-line pt-4 text-sm">
+          <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" checked={t.settings.ownerOnly && !!t.calibration?.owner} disabled={!t.calibration?.owner} onChange={(e) => t.updateSettings({ ownerOnly: e.target.checked })} />
+          <span>
+            <span className="font-medium text-fg">Only my face can control</span>
+            <span className="block text-muted">
+              {!t.calibration?.owner
+                ? "To use this, calibrate again and choose “only my face can control”."
+                : t.owner === "other"
+                  ? "Someone else is in front of the camera. Pointer, blinks and head movements are off."
+                  : t.owner === "checking"
+                    ? "Checking the face…"
+                    : "Pointer, blinks and head movements ignore everyone else."}
+            </span>
+          </span>
+        </label>
         <EyeTools />
         {t.eyeControl && t.eyeStatus?.detail && (
           <p className="text-sm text-muted" aria-live="polite">

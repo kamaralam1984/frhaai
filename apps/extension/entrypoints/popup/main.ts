@@ -10,9 +10,11 @@ async function render(st?: ExtStatus) {
   $("stop").hidden = !running;
   $("recenter").hidden = status.state !== "running";
   const badge = $("badge");
-  badge.textContent = status.state === "running" ? (status.facePresent ? "On · face seen" : "On · no face") : status.state === "starting" ? "Starting…" : status.state === "error" ? "Error" : "Off";
+  badge.textContent = status.state === "running" ? (status.owner === "other" ? "🔒 Someone else" : status.owner === "checking" ? "Checking face…" : status.facePresent ? "On · face seen" : "On · no face") : status.state === "starting" ? "Starting…" : status.state === "error" ? "Error" : "Off";
   badge.className = `badge ${status.state === "running" ? "on" : status.state === "error" ? "err" : ""}`;
   $("msg").textContent = status.error ?? (status.calibrated ? `Calibrated${status.quality ? ` · ${status.quality} accuracy` : ""}.` : "Not calibrated yet. Press Calibrate first.");
+  $<HTMLInputElement>("owner").disabled = !status.lockable;
+  $("ownerhint").textContent = status.lockable ? "" : "Calibrate again and choose “only my face”.";
   if (status.outdated && !status.error) $("msg").textContent = "Please calibrate again: this version tracks better, but only with a new calibration.";
   $("calibrate").textContent = status.calibrated ? "Recalibrate" : "Calibrate";
 }
@@ -31,13 +33,14 @@ async function init() {
   site.disabled = restricted;
   if (restricted) $("msg").textContent = "Browsers don't allow extensions on this page (settings, extension store or PDF viewer).";
 
-  const bind = (id: string, key: "blinkClick" | "restCorner") => {
+  const bind = (id: string, key: "blinkClick" | "restCorner" | "ownerOnly") => {
     const el = $<HTMLInputElement>(id);
     el.checked = s[key];
     el.onchange = async () => saveSettings({ ...(await getSettings()), [key]: el.checked });
   };
   bind("blink", "blinkClick");
   bind("rest", "restCorner");
+  bind("owner", "ownerOnly");
   const range = (id: string, key: "dwellMs" | "snapRadius", fmt: (v: number) => string) => {
     const el = $<HTMLInputElement>(id);
     el.value = String(s[key]);

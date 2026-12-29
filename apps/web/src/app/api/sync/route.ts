@@ -11,7 +11,7 @@ const SyncBody = z.object({
   settings: z.record(z.string(), z.unknown()).refine((v) => JSON.stringify(v).length < 64_000, "Settings too large"),
   syncCalibration: z.boolean().default(false),
   calibration: z
-    .object({ screenW: z.number().int().positive(), screenH: z.number().int().positive(), model: z.record(z.string(), z.unknown()), rating: z.string().optional(), meanErrorPx: z.number().optional() })
+    .object({ screenW: z.number().int().positive(), screenH: z.number().int().positive(), model: z.record(z.string(), z.unknown()).transform(({ owner: _face, ...rest }) => rest), rating: z.string().optional(), meanErrorPx: z.number().optional() })
     .optional(),
 });
 

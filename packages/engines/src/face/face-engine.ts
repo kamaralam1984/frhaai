@@ -1,5 +1,7 @@
 import type { FaceLandmarker, FaceLandmarkerResult } from "@mediapipe/tasks-vision";
 import { BaseEngine, RateMeter, type EngineError } from "../core";
+import { FaceIdentifier } from "./face-identifier";
+import { FaceLock, frontal, ownerCode, type OwnerState } from "./face-lock";
 
 export interface FaceEngineConfig {
   /** URL of the folder containing MediaPipe's wasm files (served locally — no CDN). */
@@ -19,6 +21,8 @@ export interface FaceEngineConfig {
    * (e.g. from a Web Worker timer, because hidden documents throttle their own timers to ~1 Hz).
    */
   loop?: "raf" | "timer" | "external";
+  /** Model for telling faces apart (served locally). Loaded only when the pointer is locked to one person. */
+  identity?: { model: string };
 }
 
 export interface Point3 {
@@ -40,7 +44,7 @@ export interface FaceFrame {
   videoHeight: number;
 }
 
-type FaceExtra = { frame: FaceFrame; presence: boolean };
+type FaceExtra = { frame: FaceFrame; presence: boolean; owner: OwnerState };
 
 /**
  * Wraps MediaPipe Face Landmarker. Runs on the main thread with requestAnimationFrame
@@ -56,6 +60,10 @@ export class FaceEngine extends BaseEngine<FaceEngineConfig, FaceExtra> {
   private meter = new RateMeter(1500);
   private present = false;
   private lastStatusEmit = 0;
+  private identifier: FaceIdentifier | null = null;
+  private lock = new FaceLock((face) => this.identify(face));
+  private lastOwner: OwnerState = "off";
+  private learning: { codes: Float32Array[]; busy: boolean; last: number } | null = null;
 
   constructor() {
     super("face");
@@ -117,6 +125,8 @@ export class FaceEngine extends BaseEngine<FaceEngineConfig, FaceExtra> {
 
   protected override async onDispose(): Promise<void> {
     this.cancel();
+    this.identifier?.dispose();
+    this.identifier = null;
     this.landmarker?.close();
     this.landmarker = null;
   }
@@ -125,7 +135,7 @@ export class FaceEngine extends BaseEngine<FaceEngineConfig, FaceExtra> {
     return {
       fps: this.state === "running" ? this.meter.fps : undefined,
       latencyMs: this.state === "running" ? this.meter.latencyMs : undefined,
-      detail: { delegate: this.delegate, faceDetected: this.present },
+      detail: { delegate: this.delegate, faceDetected: this.present, owner: this.lastOwner },
     };
   }
 
@@ -135,6 +145,69 @@ export class FaceEngine extends BaseEngine<FaceEngineConfig, FaceExtra> {
 
   onPresence(fn: (present: boolean) => void) {
     return this.emitter.on("presence", fn as never);
+  }
+
+  onOwner(fn: (s: OwnerState) => void) {
+    return this.emitter.on("owner", fn as never);
+  }
+
+  /**
+   * Only the person with this face code may control anything; null lets everyone. Frames of other faces
+   * are reported as "no face", so pointer, blinks and head movements all stop together. If the files can't
+   * be loaded this throws and nobody gets control: a lock that quietly opens is worse than none.
+   */
+  async setOwner(code: number[] | null) {
+    this.lock.setOwner(code);
+    this.reportOwner();
+    // Look for a second face, so someone in the background can't hide the owner.
+    await this.landmarker?.setOptions({ numFaces: code ? 2 : (this.config.numFaces ?? 1) });
+    if (code) await this.loadIdentifier();
+  }
+
+  /** Collect looks at the face during calibration; finish with `learnedFace()`. */
+  async learnFace() {
+    await this.loadIdentifier();
+    this.learning = { codes: [], busy: false, last: 0 };
+  }
+
+  /** The face code from the looks collected, or null if there were too few or they were of different people. */
+  learnedFace() {
+    const codes = this.learning?.codes ?? [];
+    this.learning = null;
+    return ownerCode(codes);
+  }
+
+  private async loadIdentifier() {
+    if (!this.config.identity) throw faceError("NoIdentity", "Face recognition isn't available here.");
+    this.identifier ??= new FaceIdentifier(this.config.identity);
+    try {
+      await this.identifier.load();
+    } catch (err) {
+      throw faceError("ModelLoadFailed", `The face recognition files could not be loaded (${(err as Error).message}).`);
+    }
+  }
+
+  private async identify(face: Point3[]) {
+    const v = this.config.video;
+    return (await this.identifier?.read(v, v.videoWidth, v.videoHeight, face)) ?? null;
+  }
+
+  private learn(face: Point3[], now: number) {
+    const l = this.learning;
+    if (!l || l.busy || now - l.last < 700 || l.codes.length >= 40 || !frontal(face)) return;
+    l.busy = true;
+    l.last = now;
+    void this.identify(face)
+      .then((c) => c && l.codes.push(Float32Array.from(c)))
+      .catch(() => {})
+      .finally(() => (l.busy = false));
+  }
+
+  private reportOwner() {
+    if (this.lock.state === this.lastOwner) return;
+    this.lastOwner = this.lock.state;
+    this.emitter.emit("owner", this.lastOwner as never);
+    this.emitStatus();
   }
 
   getDelegate() {
@@ -198,16 +271,20 @@ export class FaceEngine extends BaseEngine<FaceEngineConfig, FaceExtra> {
   }
 
   private handleResult(result: FaceLandmarkerResult, timestamp: number, video: HTMLVideoElement) {
-    const lm = result.faceLandmarks?.[0];
+    const faces = (result.faceLandmarks ?? []).filter((f) => f.length > 0);
+    const i = this.lock.pick(faces, timestamp, (video.videoWidth || 16) / (video.videoHeight || 9));
+    this.reportOwner();
+    const lm = faces[i];
+    if (lm) this.learn(lm, timestamp);
     const detected = !!lm && lm.length > 0;
     const blend: Record<string, number> = {};
-    for (const c of result.faceBlendshapes?.[0]?.categories ?? []) blend[c.categoryName] = c.score;
+    for (const c of result.faceBlendshapes?.[i]?.categories ?? []) blend[c.categoryName] = c.score;
     const frame: FaceFrame = {
       timestamp,
       faceDetected: detected,
       landmarks: detected ? lm.map((p) => ({ x: p.x, y: p.y, z: p.z })) : [],
       blendshapes: blend,
-      matrix: result.facialTransformationMatrixes?.[0]?.data ? Array.from(result.facialTransformationMatrixes[0].data) : undefined,
+      matrix: result.facialTransformationMatrixes?.[i]?.data ? Array.from(result.facialTransformationMatrixes[i].data) : undefined,
       videoWidth: video.videoWidth,
       videoHeight: video.videoHeight,
     };

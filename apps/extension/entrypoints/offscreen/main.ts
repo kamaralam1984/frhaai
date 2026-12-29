@@ -54,9 +54,12 @@ async function start(msg: Extract<Msg, { type: "offscreen:start" }>) {
     face ??= new FaceEngine();
     if (face.getStatus().state === "idle") {
       face.onPresence((p) => send({ type: "offscreen:status", status: { facePresent: p } }));
+      face.onOwner((owner) => send({ type: "offscreen:status", status: { owner } }));
       face.onStatus((s) => s.fps && send({ type: "offscreen:status", status: { fps: s.fps } }));
-      await face.init({ wasmBaseUrl: chrome.runtime.getURL("/mediapipe/wasm"), modelUrl: chrome.runtime.getURL("/models/face_landmarker.task"), video, maxFps: 30, loop: "external" });
+      await face.init({ wasmBaseUrl: chrome.runtime.getURL("/mediapipe/wasm"), modelUrl: chrome.runtime.getURL("/models/face_landmarker.task"), video, maxFps: 30, loop: "external", identity: { model: chrome.runtime.getURL("/models/face_recognition_sface.onnx") } });
     }
+    stage("face-lock");
+    await face.setOwner((msg.settings.ownerOnly && msg.model?.owner) || null);
     await face.start();
     ticker.postMessage("start");
     stage("eye");
@@ -146,7 +149,12 @@ chrome.runtime.onMessage.addListener((msg: Msg, _sender, reply) => {
   }
   if (msg.type === "offscreen:start") void start(msg);
   if (msg.type === "offscreen:stop") void stop();
-  if (msg.type === "offscreen:settings") eye?.setResponsiveness(msg.settings.responsiveness);
+  if (msg.type === "offscreen:settings") {
+    eye?.setResponsiveness(msg.settings.responsiveness);
+    // Settings change often (sliders); touching the lock each time would make the person prove who they are again.
+    const owner = (msg.settings.ownerOnly && eye?.getModel()?.owner) || null;
+    if (face && !!owner !== (face.getStatus().detail?.owner !== "off")) face.setOwner(owner).catch((err) => send({ type: "offscreen:status", status: { state: "error", error: (err as Error).message } }));
+  }
 });
 
 // Tell the service worker we are listening.

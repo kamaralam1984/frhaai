@@ -70,7 +70,32 @@ try {
     await site.waitForTimeout(1000);
   }
   check("tracking starts in the offscreen document", st.state === "running", JSON.stringify(st));
+  const asked = Date.now();
+  while (!st.facePresent && Date.now() - asked < 10_000) {
+    await site.waitForTimeout(200);
+    st = await popup.evaluate(() => chrome.runtime.sendMessage({ type: "popup:status" }));
+  }
   check("face is detected by the offscreen engine", !!st.facePresent);
+  check(`the person who calibrated is recognised (${Date.now() - asked} ms)`, st.owner === "owner", JSON.stringify(st));
+  // Someone else's face code: the same face must lose control.
+  const swap = (rev) => popup.evaluate(async (rev) => {
+    await chrome.runtime.sendMessage({ type: "popup:stop" });
+    const { model } = await chrome.storage.local.get("model");
+    if (rev) await chrome.storage.local.set({ model: { ...model, owner: [...model.owner].reverse() }, mine: model });
+    else await chrome.storage.local.set({ model: (await chrome.storage.local.get("mine")).mine });
+    await chrome.runtime.sendMessage({ type: "popup:start" });
+    for (let i = 0; i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      const s = await chrome.runtime.sendMessage({ type: "popup:status" });
+      if (s.owner === "other" || s.owner === "owner") return s;
+    }
+    return null;
+  }, rev);
+  const stranger = await swap(true);
+  check("anyone else is locked out", stranger?.owner === "other" && !stranger.facePresent, JSON.stringify(stranger));
+  const back = await swap(false);
+  check("and the owner gets control back", back?.owner === "owner", JSON.stringify(back));
+  await site.bringToFront();
 
   // 3. Gaze reaches the page's content script (pointer host appears)
   const appeared = await site.waitForFunction(() => !!document.querySelector("html > div[data-gaze-ignore]"), null, { timeout: 30000 }).then(() => true).catch(() => false);

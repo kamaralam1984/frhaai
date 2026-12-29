@@ -403,6 +403,7 @@ export default defineContentScript({
     chrome.runtime.onMessage.addListener((msg: Msg) => {
       if (msg.type === "content:gaze") onGaze(msg);
       if (msg.type === "content:hide") hide();
+      if (msg.type === "content:stranger") toast("🔒 Only the person who calibrated can control this");
       if (msg.type === "content:start-recenter") {
         if (tools) tools.run("recenter");
         else toast("Start eye control first");

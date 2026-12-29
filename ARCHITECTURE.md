@@ -148,6 +148,8 @@ Face Landmarker result
   → dwell timer / zoom-to-click → InteractionEvent('click')
 ```
 
+**Only my face** (`packages/engines/src/face/face-lock.ts`, `face-identifier.ts`, `face-worker.ts`): with an owner code in the calibration, `FaceEngine` compares each face with SFace (ONNX Runtime in a worker) when it appears and every 2 s after, follows it in between, and reports other faces as "no face", which stops pointer, blinks and head gestures together. If the model can't load, nobody gets control.
+
 **Eye tools** (`packages/engines/src/gaze-tools`): the pointer passes every gaze point to `GazeTools.update()` first; a result means a panel, scrolling or a "look at…" step is using it, null means normal snapping. Panels live in a closed shadow root. The web app and the extension supply a host (click, open tab, speak, re-centre, storage).
 
 Calibration profiles are keyed by device + screen size + camera, stored locally.

@@ -1,4 +1,5 @@
 import type { CalibrationModel, ViewportPlace } from "@frha/engines/eye-tracking";
+import type { OwnerState } from "@frha/engines/face";
 import { defaultGazeToolSettings, type AttentionData, type GazeToolSettings } from "@frha/engines/gaze-tools";
 
 export interface ExtSettings {
@@ -16,6 +17,8 @@ export interface ExtSettings {
   gestureActions: Record<string, string>;
   /** Scroll by looking, keyboard, click menu… */
   tools: GazeToolSettings;
+  /** Only the person who calibrated may control (needs a calibration that recorded their face) */
+  ownerOnly: boolean;
 }
 
 export const BLINK_GESTURES = ["long-blink", "double-blink", "wink-left", "wink-right", "very-long-closure"] as const;
@@ -76,6 +79,7 @@ export const defaultSettings: ExtSettings = {
   disabledSites: [],
   gestureActions: defaultGestureActions,
   tools: defaultGazeToolSettings,
+  ownerOnly: true,
 };
 
 export type RunState = "off" | "starting" | "running" | "error";
@@ -88,6 +92,10 @@ export interface ExtStatus {
   /** Calibrated with an older version that didn't record enough for today's accuracy */
   outdated?: boolean;
   facePresent: boolean;
+  /** Who is in front of the camera; "off" when anyone may control */
+  owner?: OwnerState;
+  /** The calibration includes a face code */
+  lockable?: boolean;
   fps?: number;
   /** last startup step reached (for diagnostics) */
   stage?: string;
@@ -108,6 +116,8 @@ export type Msg =
   | { type: "content:gesture"; source: "blink" | "head"; gesture: string }
   | { type: "content:browser"; action: BrowserAction }
   | { type: "content:hide" }
+  /** Someone other than the calibrated person is in front of the camera */
+  | { type: "content:stranger" }
   | { type: "content:open-tab"; url: string }
   | { type: "content:speak"; text: string }
   /** Asks the offscreen document to measure while the person looks at this point (in the calibrated window's coordinates) */

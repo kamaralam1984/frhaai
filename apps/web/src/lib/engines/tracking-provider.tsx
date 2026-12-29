@@ -6,7 +6,7 @@ import { BlinkEngine, type BlinkEmit, type BlinkSignal } from "@frha/engines/bli
 import { CameraEngine, type CameraDevice } from "@frha/engines/camera";
 import { eventId, type EngineStatus, type InteractionEvent, type InteractionSource } from "@frha/engines/core";
 import { EyeTrackingEngine, type CalibrationModel, type GazeFeatures, type GazePoint } from "@frha/engines/eye-tracking";
-import { FaceEngine, type FaceFrame } from "@frha/engines/face";
+import { FaceEngine, type FaceFrame, type OwnerState } from "@frha/engines/face";
 import { FaceMovementEngine, type FacePoseReading, type FaceGestureEmit } from "@frha/engines/face-movement";
 import { ActionDispatcher, type LogEntry } from "@frha/engines/fusion";
 import { HandGestureEngine, type HandFrame, type HandGestureEmit } from "@frha/engines/hand-gesture";
@@ -22,6 +22,7 @@ import { speak } from "@/lib/speech";
 
 export const MEDIAPIPE_WASM_URL = "/mediapipe/wasm";
 export const FACE_MODEL_URL = "/models/face_landmarker.task";
+const IDENTITY = { model: "/models/face_recognition_sface.onnx" };
 export const GESTURE_MODEL_URL = "/models/gesture_recognizer.task";
 const CAMERA_PREF_KEY = "frha-camera-device";
 const SETTINGS_KEY = "frha-eye-settings";
@@ -40,9 +41,11 @@ export interface EyeSettings {
   systemDwellMs: number;
   /** Scroll by looking, eye keyboard, click menu… */
   tools: GazeToolSettings;
+  /** Only the person who calibrated may control (needs a calibration that recorded their face) */
+  ownerOnly: boolean;
 }
 
-export const defaultEyeSettings: EyeSettings = { responsiveness: 0.45, dwellMs: 1000, snapRadius: 80, cursorSize: 36, systemDwellMs: 1200, tools: defaultGazeToolSettings };
+export const defaultEyeSettings: EyeSettings = { responsiveness: 0.45, dwellMs: 1000, snapRadius: 80, cursorSize: 36, systemDwellMs: 1200, tools: defaultGazeToolSettings, ownerOnly: true };
 
 /** Tiny pub/sub hub kept in a ref so high-frequency data never re-renders React. */
 function useHub<T>() {
@@ -65,6 +68,12 @@ interface TrackingCtx {
   activeDevice?: string;
   stream: MediaStream | null;
   facePresent: boolean;
+  /** Who is in front of the camera; "off" when anyone may control */
+  owner: OwnerState;
+  /** Calibrating: let a new person be seen, and optionally learn their face */
+  suspendLock: (on: boolean) => void;
+  learnFace: () => Promise<void>;
+  learnedFace: () => number[] | null;
   start: (deviceId?: string) => Promise<void>;
   stop: () => Promise<void>;
   selectDevice: (id: string) => Promise<void>;
@@ -128,6 +137,7 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const leaveArmedRef = useRef(0);
   const faceMutedRef = useRef(false);
+  const lockRef = useRef<number[] | null>(null);
   const cameraRef = useRef<CameraEngine | null>(null);
   const faceRef = useRef<FaceEngine | null>(null);
   const eyeRef = useRef<EyeTrackingEngine | null>(null);
@@ -163,6 +173,8 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
   const [activeDevice, setActiveDevice] = useState<string>();
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [facePresent, setFacePresent] = useState(false);
+  const [owner, setOwner] = useState<OwnerState>("off");
+  const [lockSuspended, suspendLock] = useState(false);
   const [cameraStatus, setCameraStatus] = useState<EngineStatus | null>(null);
   const [faceStatus, setFaceStatus] = useState<EngineStatus | null>(null);
   const [eyeStatus, setEyeStatus] = useState<EngineStatus | null>(null);
@@ -419,13 +431,18 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
           });
           face.onPresence(setFacePresent);
           face.onFrame(frameHub.emit);
+          face.onOwner((o) => {
+            setOwner(o);
+            if (o === "other") announce("🔒 Only the person who calibrated can control this");
+          });
           setLoadingModel(true);
           try {
-            await face.init({ wasmBaseUrl: MEDIAPIPE_WASM_URL, modelUrl: FACE_MODEL_URL, video, maxFps: 30 });
+            await face.init({ wasmBaseUrl: MEDIAPIPE_WASM_URL, modelUrl: FACE_MODEL_URL, video, maxFps: 30, identity: IDENTITY });
           } finally {
             setLoadingModel(false);
           }
         }
+        await face.setOwner(lockRef.current);
         await face.start();
 
         let eye = eyeRef.current;
@@ -465,7 +482,7 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
           fm.onPose(facePoseHub.emit);
           fm.onGesture(faceGestureHub.emit);
           fm.onEvent((e) => {
-            if (e.action === "face-lost") return announce("Face not visible. Tracking is waiting for you.");
+            if (e.action === "face-lost") return faceRef.current?.getStatus().detail?.owner === "other" ? undefined : announce("Face not visible. Tracking is waiting for you.");
             if (e.action === "face-found") return;
             if (inputsRef.current.face.enabled && !faceMutedRef.current) routeEvent(e);
           });
@@ -485,6 +502,19 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     startRef.current = start;
   }, [start]);
+
+  // The lock follows the calibration in use and the setting.
+  const lockCode = settings.ownerOnly && !lockSuspended ? (calibration?.owner ?? null) : null;
+  const lockKey = lockCode?.join() ?? "";
+  useEffect(() => {
+    lockRef.current = lockKey ? lockKey.split(",").map(Number) : null;
+    faceRef.current?.setOwner(lockRef.current).catch((err: Error) => setError({ code: "ModelLoadFailed", message: err.message }));
+  }, [lockKey]);
+  const learnFace = useCallback(async () => {
+    if (!faceRef.current) throw new Error("Start the camera first.");
+    await faceRef.current.learnFace();
+  }, []);
+  const learnedFace = useCallback(() => faceRef.current?.learnedFace() ?? null, []);
 
   // Hand recognition runs only when enabled (it costs extra CPU).
   const handEnabled = inputs.hand.enabled;
@@ -749,7 +779,7 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<TrackingCtx>(
     () => ({
-      phase, error, loadingModel, devices, activeDevice, stream, facePresent, start, stop: stopCamera, selectDevice, emergencyStop,
+      phase, error, loadingModel, devices, activeDevice, stream, facePresent, owner, suspendLock, learnFace, learnedFace, start, stop: stopCamera, selectDevice, emergencyStop,
       cameraStatus, faceStatus, eyeStatus, blinkStatus, faceMoveStatus, handStatus, voiceStatus,
       subscribeFrame: frameHub.subscribe, subscribeFeatures: featureHub.subscribe, subscribeGaze: gazeHub.subscribe,
       subscribeBlinkSignal: blinkSignalHub.subscribe, subscribeBlinkGesture: blinkGestureHub.subscribe,
@@ -761,7 +791,7 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
       voicePhase, voiceError, voiceProcessing: inputs.voice.engine === "vosk" ? "offline" : "cloud", startVoice, stopVoice, typeCommand,
       dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce,
     }),
-    [phase, error, loadingModel, devices, activeDevice, stream, facePresent, start, stopCamera, selectDevice, emergencyStop, cameraStatus, faceStatus, eyeStatus, blinkStatus, faceMoveStatus, handStatus, voiceStatus, frameHub.subscribe, featureHub.subscribe, gazeHub.subscribe, blinkSignalHub.subscribe, blinkGestureHub.subscribe, facePoseHub.subscribe, faceGestureHub.subscribe, handFrameHub.subscribe, handGestureHub.subscribe, transcriptHub.subscribe, voiceCmdHub.subscribe, logHub.subscribe, getLog, calibration, setCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, recenterFace, muteFaceActions, inputs, updateInputs, voicePhase, voiceError, startVoice, stopVoice, typeCommand, dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce],
+    [phase, error, loadingModel, devices, activeDevice, stream, facePresent, owner, learnFace, learnedFace, start, stopCamera, selectDevice, emergencyStop, cameraStatus, faceStatus, eyeStatus, blinkStatus, faceMoveStatus, handStatus, voiceStatus, frameHub.subscribe, featureHub.subscribe, gazeHub.subscribe, blinkSignalHub.subscribe, blinkGestureHub.subscribe, facePoseHub.subscribe, faceGestureHub.subscribe, handFrameHub.subscribe, handGestureHub.subscribe, transcriptHub.subscribe, voiceCmdHub.subscribe, logHub.subscribe, getLog, calibration, setCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, recenterFace, muteFaceActions, inputs, updateInputs, voicePhase, voiceError, startVoice, stopVoice, typeCommand, dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce],
   );
 
   return (

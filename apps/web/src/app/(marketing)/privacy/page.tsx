@@ -5,20 +5,21 @@ import { Container } from "@/components/ui/container";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
-  description: "How Frha AI handles your data: camera and microphone processing stays on your device, no video, audio or face data is stored.",
+  description: "How Frha AI handles your data: camera and microphone processing stays on your device, no video, audio or face images are stored.",
   alternates: { canonical: "/privacy" },
 };
 
 export default function PrivacyPage() {
   return (
     <>
-      <PageHeader eyebrow="Legal" title="Privacy policy" description="Last updated 27 December 2026 · Early-access draft, to be reviewed by counsel before general release." />
+      <PageHeader eyebrow="Legal" title="Privacy policy" description="Last updated 29 December 2026 · Early-access draft, to be reviewed by counsel before general release." />
       <Container className="py-14 sm:py-20">
         <Prose>
           <h2 className="!mt-0">The short version</h2>
           <ul>
             <li>Camera video is processed <strong>on your device</strong>, inside your browser. It is never uploaded to our servers.</li>
-            <li>We do <strong>not</strong> store video, audio recordings, face images or biometric templates.</li>
+            <li>We do <strong>not</strong> receive or store video, audio recordings, face images or face data on our servers.</li>
+            <li>If you choose “Only my face can control”, a face code is saved <strong>on your device only</strong> (see below).</li>
             <li>You can use the core product <strong>without an account</strong>. Settings are saved in your browser.</li>
             <li>We do not sell personal data, and we do not use advertising trackers.</li>
           </ul>
@@ -27,6 +28,14 @@ export default function PrivacyPage() {
             When you start tracking, your browser asks for camera permission. Frames are analysed in memory by an
             on-device model to find face, eye and hand positions, then discarded. You can stop the camera at any time,
             and the emergency stop releases it immediately.
+          </p>
+          <h2>Only my face can control (optional)</h2>
+          <p>
+            When you calibrate you can choose that only your face controls the pointer. Your device then turns your face into
+            a code of 128 numbers and saves it with your calibration, in your browser or the extension. This is biometric
+            data. It is used only to compare the face in front of the camera with yours, is never sent to us or anyone else,
+            and contains no picture. If you choose “Anyone can control”, no face code is made. Calibrate again without it, or
+            clear your browser data (or remove the extension), to delete it.
           </p>
           <h2>Microphone and speech</h2>
           <p>
