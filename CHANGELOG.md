@@ -2,6 +2,17 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [1.7.0-beta] — 2026-12-29 — Pointer where you look
+### Fixed (website and extension 0.8.0)
+- **Sitting differently** than when calibrating moved the whole pointer. It now lines itself up (look at one dot for 2 seconds) each time control starts, unless the calibration is less than 2 minutes old.
+- **Turning the head to the edge of the screen** could count as looking away and freeze the pointer. The limit now follows how far the person turned while calibrating (needs a new calibration).
+- Re-centring refuses to work from wandering eyes.
+- **Website:** clicks taught the pointer wrong places, because the button was measured after the click. Each click now corrects the pointer a little, as in the extension. The stored eye measurements this needed are deleted at the next save.
+- **Website:** the pointer allows for a moved, resized, zoomed or full-screen window (needs a new calibration).
+
+### Changed
+- A poor calibration says so, on the result page and in Control Studio, and suggests calibrating again.
+
 ## [1.6.0-beta] — 2026-12-29 — Only my face
 ### Added (website, desktop app and extension 0.7.0)
 - **Only my face can control:** chosen when calibrating. Pointer, blinks and head movements ignore everyone else, also when several people are in view. The face code (128 numbers) stays on the device and is never synced.

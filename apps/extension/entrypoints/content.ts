@@ -400,13 +400,15 @@ export default defineContentScript({
       toast(r.message);
     }
 
-    chrome.runtime.onMessage.addListener((msg: Msg) => {
+    chrome.runtime.onMessage.addListener((msg: Msg, _sender, reply) => {
       if (msg.type === "content:gaze") onGaze(msg);
       if (msg.type === "content:hide") hide();
       if (msg.type === "content:stranger") toast("🔒 Only the person who calibrated can control this");
       if (msg.type === "content:start-recenter") {
-        if (tools) tools.run("recenter");
-        else toast("Start eye control first");
+        const ready = !!tools && !paused;
+        if (tools && (ready || !msg.auto)) tools.run("recenter");
+        else if (!msg.auto) toast("Start eye control first");
+        reply(ready);
       }
       if (msg.type === "content:gesture") void onGesture(msg.source, msg.gesture);
     });

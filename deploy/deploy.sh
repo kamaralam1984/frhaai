@@ -75,7 +75,7 @@ if [ "$DEPLOY_ONLY" -eq 0 ]; then
     step "Committing"
     git add -A
     if git diff --cached --name-only | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$' | grep -q .; then git reset -q; die "An .env file is staged. Nothing committed."; fi
-    git commit -q -m "$MSG" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+    git commit -q -m "$MSG" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
     ok "Committed $(git log --format='%h %s' -1)"
   else
     ok "No changes to commit"

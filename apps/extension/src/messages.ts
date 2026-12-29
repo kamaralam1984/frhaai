@@ -124,7 +124,8 @@ export type Msg =
   | { type: "content:recenter"; at?: { x: number; y: number } }
   /** A click was confirmed this far from the measured gaze (in the calibrated window's coordinates) */
   | { type: "content:confirmed"; dx: number; dy: number }
-  | { type: "content:start-recenter" }
+  /** auto: when control starts. Replies true once the page is doing it. */
+  | { type: "content:start-recenter"; auto?: boolean }
   | { type: "calibration:update"; model: CalibrationModel }
   | { type: "calibration:saved" };
 

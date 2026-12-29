@@ -3,13 +3,13 @@
 import { useEffect, useRef } from "react";
 import { DwellSelector, GlidePointer, TargetIndex, activate, findSnapTarget } from "@frha/engines/actions";
 import { GazeTools, type ToolAction } from "@frha/engines/gaze-tools";
-import { recenter, type CalibrationSample } from "@frha/engines/eye-tracking";
+import { recenter, shouldCheckCentre, type CalibrationSample } from "@frha/engines/eye-tracking";
 import { loadAttention, saveAttention } from "@/lib/engines/attention-store";
 import { suggest } from "@/lib/predict";
 import { speak } from "@/lib/speech";
 import { useTracking } from "@/lib/engines/tracking-provider";
-import { clearConfirmed, isPreciseTarget, recordConfirmed } from "@/lib/engines/calibration-store";
-import { gazeToViewport } from "@/lib/engines/gaze-space";
+import { isPreciseTarget } from "@/lib/engines/calibration-store";
+import { gazeToViewport, viewportToGaze } from "@/lib/engines/gaze-space";
 
 /**
  * Gaze pointer for the whole app shell. Snaps to nearby controls, fills a ring while you
@@ -21,7 +21,7 @@ export function GazeCursor() {
   const dotRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<SVGCircleElement>(null);
   const highlighted = useRef<HTMLElement | null>(null);
-  const { eyeControl, settings, subscribeGaze, subscribeFeatures, calibration, setCalibration, lastFeatures, paused, dispatch, inputs, announce } = t;
+  const { eyeControl, settings, subscribeGaze, subscribeFeatures, calibration, setCalibration, nudgeCalibration, paused, dispatch, inputs, announce } = t;
   const pausedRef = useRef(paused);
   useEffect(() => {
     pausedRef.current = paused;
@@ -37,6 +37,12 @@ export function GazeCursor() {
     toolSettings.current = settings.tools;
   }, [settings.tools]);
 
+  // Checked once each time eye control is turned on, not when a setting changes meanwhile.
+  const centred = useRef(false);
+  useEffect(() => {
+    if (!eyeControl) centred.current = false;
+  }, [eyeControl]);
+
   useEffect(() => {
     if (!eyeControl) return;
     const index = new TargetIndex(400);
@@ -50,26 +56,27 @@ export function GazeCursor() {
     let target = { x: innerWidth / 2, y: innerHeight / 2 };
     let hidden = false;
 
-    const click = (el: HTMLElement) => {
-      activate(el);
+    const click = (el: HTMLElement, gaze: { x: number; y: number }) => {
+      // Before clicking: the click may move the control or open another page.
       const r = el.getBoundingClientRect();
-      if (calRef.current && lastFeatures.current && isPreciseTarget(r)) {
-        const refit = recordConfirmed({ target: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, features: lastFeatures.current }, calRef.current);
-        if (refit) setCalibration(refit);
+      const model = calRef.current;
+      if (model && isPreciseTarget(r)) {
+        const was = viewportToGaze(model, gaze);
+        const meant = viewportToGaze(model, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
+        nudgeCalibration(meant.x - was.x, meant.y - was.y);
       }
+      activate(el);
     };
     const recentre = async () => {
       const model = calRef.current;
       if (!model) return "Calibrate first.";
-      const o = gazeToViewport(model.screen, 0, 0);
-      const middle = { x: innerWidth / 2 - o.x, y: innerHeight / 2 - o.y };
+      centred.current = true;
+      const middle = viewportToGaze(model, { x: innerWidth / 2, y: innerHeight / 2 });
       const seen: CalibrationSample[] = [];
       const off = subscribeFeatures((features) => seen.push({ target: middle, features }));
       await new Promise((r) => setTimeout(r, 1300));
       off();
-      const fixed = recenter(model, seen);
-      clearConfirmed(model.screen);
-      setCalibration(fixed);
+      setCalibration(recenter(model, seen));
       return "Pointer re-centred · ठीक हो गया";
     };
     const tools = new GazeTools(
@@ -98,6 +105,8 @@ export function GazeCursor() {
     const onSelect = (e: Event) => {
       if (tools.click() || tools.reading) e.preventDefault();
     };
+    // Sitting a little differently than when calibrating shifts the whole pointer, so line it up first.
+    if (!centred.current && !pausedRef.current && calRef.current && shouldCheckCentre(calRef.current)) tools.run("recenter");
     window.addEventListener("frha:tool", onTool);
     window.addEventListener("frha:select", onSelect);
     const glide = new GlidePointer();
@@ -122,7 +131,7 @@ export function GazeCursor() {
 
     const unsub = subscribeGaze((gaze) => {
       const now = performance.now();
-      const g = { ...gaze, ...gazeToViewport(calRef.current?.screen, gaze.x, gaze.y) };
+      const g = { ...gaze, ...gazeToViewport(calRef.current, gaze) };
       lowConfidence = g.confidence < 0.35;
       if (inputs.fatigueMinutes > 0 && now - lastReminder > inputs.fatigueMinutes * 60_000) {
         lastReminder = now;
@@ -165,7 +174,7 @@ export function GazeCursor() {
       setHighlight(snap?.el ?? null);
       const st = dwell.update(snap?.el ?? null, now);
       if (ringRef.current) ringRef.current.style.strokeDashoffset = String(C * (1 - st.progress));
-      if (st.selected && !tools.intercept(st.selected, g.x, g.y, now)) click(st.selected);
+      if (st.selected && !tools.intercept(st.selected, g.x, g.y, now)) click(st.selected, g);
     });
 
     const loop = () => {
@@ -192,7 +201,7 @@ export function GazeCursor() {
       window.removeEventListener("resize", invalidate);
       setHighlight(null);
     };
-  }, [eyeControl, settings.dwellMs, settings.snapRadius, subscribeGaze, subscribeFeatures, setCalibration, lastFeatures, inputs.restCorner, inputs.fatigueMinutes, dispatch, announce]);
+  }, [eyeControl, settings.dwellMs, settings.snapRadius, subscribeGaze, subscribeFeatures, setCalibration, nudgeCalibration, inputs.restCorner, inputs.fatigueMinutes, dispatch, announce]);
 
   if (!eyeControl) return null;
   const s = settings.cursorSize;

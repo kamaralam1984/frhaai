@@ -1,15 +1,24 @@
-import { nearestSize, parseSize, refitWithExtra, type CalibrationModel, type CalibrationSample } from "@frha/engines/eye-tracking";
-import { isDisplayCalibration } from "@/lib/engines/gaze-space";
+import { nearestSize, parseSize, type CalibrationModel } from "@frha/engines/eye-tracking";
+import { isDisplayCalibration, pagePlace } from "@/lib/engines/gaze-space";
+
+type Size = { width: number; height: number };
+const MODEL = "frha-calibration-";
+/** Eye measurements stored by earlier versions to learn from clicks. Not used any more. */
+const OLD_SAMPLES = "frha-calib-";
+
+/** The page is on the display the calibration was made on; the eyes point elsewhere for another one. */
+function onSameDisplay(m: CalibrationModel) {
+  const s = window.screen as Screen & { availLeft?: number; availTop?: number };
+  const left = s.availLeft ?? 0, top = s.availTop ?? 0;
+  const x = m.place!.left + (m.screen.width * m.place!.zoom) / 2;
+  const y = m.place!.top + (m.screen.height * m.place!.zoom) / 2;
+  return x >= left && x <= left + s.width && y >= top && y <= top + s.height;
+}
 
 /**
- * Raw calibration samples are small numeric feature vectors (no images) kept in this
- * browser so the model can be refined from confirmed selections (implicit recalibration).
+ * The calibration to use now. One that knows where its window was fits any window on that display. Older
+ * ones, phones and the desktop app need the same window size, or nearly (e.g. a phone's address bar moved).
  */
-type Size = { width: number; height: number };
-const key = (kind: "base" | "extra", s: Size) => `frha-calib-${kind}-${s.width}x${s.height}`;
-const MODEL = "frha-calibration-";
-
-/** The calibration for this window size, or for a nearly identical one (e.g. a phone's address bar moved). */
 export function loadCalibration(): CalibrationModel | null {
   try {
     const sizes = Object.keys(localStorage).filter((k) => k.startsWith(MODEL)).map(parseSize).filter((x) => x !== null);
@@ -18,9 +27,15 @@ export function loadCalibration(): CalibrationModel | null {
       const m = raw ? (JSON.parse(raw) as CalibrationModel) : null;
       return m?.version === 1 ? m : null;
     };
+    if (pagePlace()) {
+      const placed = sizes.map(read).filter((m) => !!m?.place && onSameDisplay(m)) as CalibrationModel[];
+      if (placed.length) return placed.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));
+    }
+    // One made on another display would point to the wrong place here.
     const found = read(nearestSize(sizes, window.innerWidth, window.innerHeight));
+    if (found && !(found.place && pagePlace())) return found;
     // Desktop app: a full-screen calibration also works when the window is smaller (see gaze-space.ts).
-    return found ?? ("frhaDesktop" in window ? read(sizes.find((x) => isDisplayCalibration({ ...x, dpr: 1 })) ?? null) : null);
+    return "frhaDesktop" in window ? read(sizes.find((x) => isDisplayCalibration({ ...x, dpr: 1 })) ?? null) : null;
   } catch {
     return null;
   }
@@ -29,60 +44,16 @@ export function loadCalibration(): CalibrationModel | null {
 export function saveCalibration(m: CalibrationModel) {
   try {
     localStorage.setItem(`${MODEL}${m.screen.width}x${m.screen.height}`, JSON.stringify(m));
+    for (const k of Object.keys(localStorage)) if (k.startsWith(OLD_SAMPLES)) localStorage.removeItem(k);
   } catch {}
 }
 
 export function removeCalibration(s: Size) {
   try {
     localStorage.removeItem(`${MODEL}${s.width}x${s.height}`);
-    localStorage.removeItem(key("base", s));
-    localStorage.removeItem(key("extra", s));
+    for (const k of Object.keys(localStorage)) if (k.startsWith(OLD_SAMPLES)) localStorage.removeItem(k);
   } catch {}
 }
 
 /** Bigger controls say little about where on them the person looked, so they'd teach the model wrong. */
 export const isPreciseTarget = (r: { width: number; height: number }) => r.width <= 160 && r.height <= 120;
-
-export function saveBaseSamples(samples: CalibrationSample[], size: Size) {
-  try {
-    localStorage.setItem(key("base", size), JSON.stringify(samples));
-    localStorage.removeItem(key("extra", size));
-  } catch {}
-}
-
-/** Forget confirmed selections, e.g. after a re-centre: they were recorded before the shift. */
-export function clearConfirmed(size: Size) {
-  try {
-    localStorage.removeItem(key("extra", size));
-  } catch {}
-}
-
-function read(kind: "base" | "extra", size: Size): CalibrationSample[] {
-  try {
-    return JSON.parse(localStorage.getItem(key(kind, size)) ?? "[]") as CalibrationSample[];
-  } catch {
-    return [];
-  }
-}
-
-let pending = 0;
-
-/** Record where the user actually looked when a selection was confirmed; refit every 5 confirmations. */
-export function recordConfirmed(sample: CalibrationSample, model: CalibrationModel): CalibrationModel | null {
-  const base = read("base", model.screen);
-  if (!base.length) return null;
-  const extra = [...read("extra", model.screen), sample].slice(-60);
-  try {
-    localStorage.setItem(key("extra", model.screen), JSON.stringify(extra));
-  } catch {}
-  pending++;
-  if (pending < 5) return null;
-  pending = 0;
-  try {
-    // Confirmed selections are weighted by repeating them a few times.
-    const weighted = extra.flatMap((s) => [s, s, s]);
-    return refitWithExtra(base, weighted, model);
-  } catch {
-    return null;
-  }
-}

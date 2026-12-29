@@ -1,4 +1,5 @@
 import { defineBackground } from "wxt/utils/define-background";
+import { shouldCheckCentre } from "@frha/engines/eye-tracking";
 import { getModel, getSettings, isBlocked, isRestricted, type BrowserAction, type ExtSettings, type ExtStatus, type Msg } from "../src/messages";
 
 /**
@@ -13,6 +14,8 @@ export default defineBackground(() => {
   // Gaze arrives ~30 times a second; reading storage and the tab each time wastes CPU.
   let settingsCache: Promise<ExtSettings> | null = null;
   const cachedSettings = () => (settingsCache ??= getSettings());
+  // Nobody sits exactly as they did while calibrating, so line the pointer up when control starts.
+  let checkCentre: "no" | "due" | "asking" = "no";
   let offscreenReady: Promise<void> | null = null;
   let resolveReady: (() => void) | null = null;
 
@@ -48,6 +51,7 @@ export default defineBackground(() => {
       });
     }
     if (offscreenReady) await Promise.race([offscreenReady, new Promise((r) => setTimeout(r, 5000))]);
+    checkCentre = shouldCheckCentre(model) ? "due" : "no";
     const settings = await getSettings();
     await chrome.runtime.sendMessage({ type: "offscreen:start", model, settings } satisfies Msg).catch(() => {});
   }
@@ -141,6 +145,13 @@ export default defineBackground(() => {
         const tabId = activeTabId;
         void cachedSettings()
           .then((settings) => chrome.tabs.sendMessage(tabId, { type: "content:gaze", x: msg.x, y: msg.y, confidence: msg.confidence, screenW: msg.screenW, screenH: msg.screenH, place: msg.place, zoom: activeZoom, settings } satisfies Msg))
+          .then(async () => {
+            if (checkCentre !== "due" || msg.confidence < 0.35) return;
+            checkCentre = "asking";
+            // Pages where the pointer is off can't do it: stays due until the person is on one that can.
+            const ok = await chrome.tabs.sendMessage(tabId, { type: "content:start-recenter", auto: true } satisfies Msg).catch(() => false);
+            if (checkCentre === "asking") checkCentre = ok ? "no" : "due";
+          })
           .catch(() => {});
         return false;
       }

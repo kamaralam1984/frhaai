@@ -33,3 +33,8 @@ Only tests that were actually run are listed. Nothing here was marked passed wit
 
 ## Not tested (needs people, devices or accounts)
 Real users with motor disabilities; live gaze accuracy; live blinks, head gestures and hand gestures with a moving person; microphone voice recognition (Hindi/English accents, noise); Android and iPhone; Safari and Firefox; real SMTP; Docker build and VPS deployment; Chrome Web Store review; desktop cursor control with macOS Accessibility permission granted; screen readers (NVDA/JAWS/VoiceOver) beyond automated axe checks.
+
+## 2026-12-29 — Pointer audit (1.7.0-beta, extension 0.8.0)
+- Starting point: the calibration saved in the owner's browser (quick 5-point, 2026-12-27) had measured 381 px average error. Its numbers show the head doing most of the looking (yaw -0.375 to 0.16 rad) while the irises hardly move. `packages/engines/tests/head-turner-sim.ts` imitates that.
+- Simulated error: 57 px fresh, 231 px after sitting differently, 56 px after re-centring. **Not measured with real eyes.**
+- Passed: 123 unit tests, 16 web tests (`eye`, `audit`), 20 extension camera tests, 45 eye-tool tests (one failed once while a build was running and passed twice alone). The other web tests were not run again.

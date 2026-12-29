@@ -23,8 +23,8 @@ export interface CalibrationModel {
   lambdaY?: number;
   /** Constant shift from a quick re-centre, in CSS px */
   offset?: { x: number; y: number };
-  /** Head pose seen during calibration, to judge confidence later */
-  pose: { yaw: [number, number]; pitch: [number, number]; scale: [number, number]; home?: { yaw: number; pitch: number } };
+  /** Head pose seen during calibration, to judge confidence later. `reach`: how far from `home` the head turned to look at the dots. */
+  pose: { yaw: [number, number]; pitch: [number, number]; scale: [number, number]; home?: { yaw: number; pitch: number }; reach?: { yaw: [number, number]; pitch: [number, number] } };
   /** Where on the display the page was while calibrating (display units), and its zoom */
   place?: ViewportPlace;
   /** Face code (128 numbers) of the person who calibrated, when only they may control the pointer */
@@ -242,7 +242,7 @@ export function fitCalibration(samples: CalibrationSample[], screen: { width: nu
     wy,
     lambda,
     lambdaY,
-    pose: { yaw: range(yaws), pitch: range(pitches), scale: range(scales), home: homePose(samples) },
+    pose: { yaw: range(yaws), pitch: range(pitches), scale: range(scales), home: homePose(samples), reach: headReach(samples) },
     validation: null,
     pointCount: targets.size,
     sampleCount: rows.length,
@@ -256,13 +256,36 @@ function homePose(samples: CalibrationSample[]) {
   return { yaw: median(still.map((s) => s.features.yaw)), pitch: median(still.map((s) => s.features.pitch)) };
 }
 
+/** Many people turn their head towards what they look at. That is looking at the screen, not away from it. */
+function headReach(samples: CalibrationSample[]) {
+  const home = homePose(samples);
+  const dots = [...groupByTarget(samples.filter((s) => !s.headMove)).values()];
+  const range = (pick: "yaw" | "pitch"): [number, number] => {
+    const at = dots.map((d) => median(d.map((s) => s.features[pick])) - home[pick]);
+    return [Math.min(...at), Math.max(...at)];
+  };
+  return { yaw: range("yaw"), pitch: range("pitch") };
+}
+
+function groupByTarget(samples: CalibrationSample[]) {
+  const out = new Map<string, CalibrationSample[]>();
+  for (const s of samples) {
+    const k = `${s.target.x},${s.target.y}`;
+    out.set(k, [...(out.get(k) ?? []), s]);
+  }
+  return out;
+}
+
 const AWAY = 0.35; // about 20 degrees
+/** How much further than at the outermost dots the head may turn */
+const BEYOND = 0.2;
 
 /** The face is turned away from the screen. The gaze estimate is a guess then, however sure it looks. */
 export function facingAway(model: CalibrationModel, f: Pick<GazeFeatures, "yaw" | "pitch">) {
-  const { yaw, pitch, home } = model.pose;
+  const { yaw, pitch, home, reach } = model.pose;
   const at = home ?? { yaw: (yaw[0] + yaw[1]) / 2, pitch: (pitch[0] + pitch[1]) / 2 };
-  return Math.abs(f.yaw - at.yaw) > AWAY || Math.abs(f.pitch - at.pitch) > AWAY;
+  const out = (d: number, [lo, hi]: [number, number] = [0, 0]) => d < Math.min(-AWAY, lo - BEYOND) || d > Math.max(AWAY, hi + BEYOND);
+  return out(f.yaw - at.yaw, reach?.yaw) || out(f.pitch - at.pitch, reach?.pitch);
 }
 
 /** Per-person closed-eye level: comfortably above this person's open-eye readings at every dot. */
@@ -288,6 +311,12 @@ export const isOldCalibration = (m: CalibrationModel) => m.mean.length <= BASIC_
 const widen = (a: [number, number], b: [number, number]): [number, number] => [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
 
 /**
+ * People never sit exactly as they did while calibrating, and that moves the whole pointer, often by more
+ * than the size of a button. Worth a quick re-centre when control starts, unless that was just measured.
+ */
+export const shouldCheckCentre = (m: CalibrationModel, now = Date.now()) => now - m.createdAt > 120_000;
+
+/**
  * Quick fix after sitting differently: the person looks at one known point and the whole map is
  * shifted to match. Keeps everything else that was learned.
  */
@@ -295,6 +324,10 @@ export function recenter(model: CalibrationModel, samples: CalibrationSample[]):
   const open = samples.filter((s) => s.features.blink < (model.closedAt ?? 0.5));
   if (open.length < 8) throw new Error("Your eyes weren't visible long enough. Face the camera and look at the dot.");
   const preds = open.map((s) => predict(model, s.features));
+  const spread = (axis: "x" | "y") => median(preds.map((p) => Math.abs(p[axis] - median(preds.map((q) => q[axis])))));
+  if (Math.max(spread("x"), spread("y")) > 0.1 * Math.hypot(model.screen.width, model.screen.height)) {
+    throw new Error("Your eyes were moving. Keep looking at the dot until it disappears.");
+  }
   const t = open[0]!.target;
   const dx = t.x - median(preds.map((p) => p.x));
   const dy = t.y - median(preds.map((p) => p.y));
@@ -309,7 +342,7 @@ export function recenter(model: CalibrationModel, samples: CalibrationSample[]):
     ...model,
     createdAt: Date.now(),
     offset: { x: (model.offset?.x ?? 0) + dx, y: (model.offset?.y ?? 0) + dy },
-    pose: { yaw: widen(model.pose.yaw, seen((f) => f.yaw)), pitch: widen(model.pose.pitch, seen((f) => f.pitch)), scale: widen(model.pose.scale, seen((f) => f.scale)), home: homePose(open) },
+    pose: { yaw: widen(model.pose.yaw, seen((f) => f.yaw)), pitch: widen(model.pose.pitch, seen((f) => f.pitch)), scale: widen(model.pose.scale, seen((f) => f.scale)), home: homePose(open), reach: model.pose.reach },
   };
 }
 
@@ -335,22 +368,4 @@ export function evaluate(model: CalibrationModel, samples: CalibrationSample[]):
   const errorPctDiag = (meanErrorPx / diag) * 100;
   const rating = errorPctDiag <= 6 ? "good" : errorPctDiag <= 11 ? "fair" : "poor";
   return { meanErrorPx: Math.round(meanErrorPx), medianErrorPx: Math.round(median(errs)), errorPctDiag: Math.round(errorPctDiag * 10) / 10, rating, points };
-}
-
-/**
- * Implicit recalibration: blend a confirmed selection (where the user really looked)
- * into the model by refitting on stored samples + the new one. Caller keeps the sample buffer.
- */
-export function refitWithExtra(base: CalibrationSample[], extra: CalibrationSample[], prev: CalibrationModel) {
-  const maxExtra = 60; // recent confirmed selections only
-  // The offset is added after the model, so teach the model positions without it.
-  const o = prev.offset ?? { x: 0, y: 0 };
-  const recent = extra.slice(-maxExtra).map((s) => ({ ...s, target: { x: s.target.x - o.x, y: s.target.y - o.y } }));
-  const model = fitCalibration([...base, ...recent], prev.screen, prev.lambda, prev.lambdaY);
-  model.validation = prev.validation;
-  model.offset = prev.offset;
-  model.place = prev.place;
-  model.owner = prev.owner;
-  model.pose = { home: prev.pose.home ?? model.pose.home, yaw: widen(model.pose.yaw, prev.pose.yaw), pitch: widen(model.pose.pitch, prev.pose.pitch), scale: widen(model.pose.scale, prev.pose.scale) };
-  return model;
 }

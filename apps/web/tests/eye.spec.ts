@@ -38,7 +38,7 @@ test("calibration runs end to end and reports measured quality", async () => {
   await expect(page.getByText(/\d+ px/).first()).toBeVisible();
   // A still photo cannot look at the dots, so accuracy must not be reported as good.
   await expect(page.getByText("Good accuracy")).toHaveCount(0);
-  await page.getByRole("button", { name: "Save and use" }).click();
+  await page.getByRole("button", { name: "Use it anyway" }).click();
   await expect(page).toHaveURL(/control-studio/);
   await expect(page.getByRole("button", { name: "Turn off eye control" })).toBeVisible({ timeout: 20_000 });
   const saved = await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("frha-calibration-")));
@@ -126,15 +126,15 @@ test("re-centre shifts the saved calibration to where the person is looking", as
 });
 
 /** Someone looking steadily at one point (share of the window), whatever the camera shows. */
-async function lookingAt(fx: number, fy: number, tools: Record<string, boolean> = {}) {
+async function lookingAt(fx: number, fy: number, tools: Record<string, boolean> = {}, more: Record<string, unknown> = {}) {
   const { browser, page } = await open("/control-studio");
-  await page.evaluate(([fx, fy, tools]) => {
+  await page.evaluate(([fx, fy, tools, more]) => {
     const zero = Array(11).fill(0);
     const [width, height] = [innerWidth, innerHeight];
-    const model = { version: 1, createdAt: 1, screen: { width, height, dpr: 1 }, mean: zero, std: Array(11).fill(1), wx: [width * fx, ...zero], wy: [height * fy, ...zero], lambda: 1, pose: { yaw: [-3, 3], pitch: [-3, 3], scale: [0, 1] }, validation: null, pointCount: 9, sampleCount: 200 };
+    const model = { version: 1, createdAt: Date.now(), screen: { width, height, dpr: 1 }, mean: zero, std: Array(11).fill(1), wx: [width * fx, ...zero], wy: [height * fy, ...zero], lambda: 1, pose: { yaw: [-3, 3], pitch: [-3, 3], scale: [0, 1] }, validation: null, pointCount: 9, sampleCount: 200, ...more };
     localStorage.setItem(`frha-calibration-${width}x${height}`, JSON.stringify(model));
     localStorage.setItem("frha-eye-settings", JSON.stringify({ tools }));
-  }, [fx, fy, tools] as const);
+  }, [fx, fy, tools, more] as const);
   await page.reload();
   await page.getByRole("button", { name: /Start camera/ }).first().click();
   const on = page.getByRole("button", { name: "Turn on eye control" });
@@ -162,5 +162,37 @@ test("looking near the bottom scrolls the page and turning eye control off remov
   await expect.poll(() => page.evaluate(() => scrollY), { timeout: 15_000 }).toBeGreaterThan(150);
   await page.evaluate(() => [...document.querySelectorAll("button")].find((b) => /Turn off eye control/.test(b.textContent ?? ""))?.click());
   await expect(page.locator("[data-frha-tools]")).toHaveCount(0);
+  await browser.close();
+});
+
+test("turning eye control on lines the pointer up with an older calibration", async () => {
+  test.setTimeout(90_000);
+  const { browser, page } = await lookingAt(0.6, 0.65, {}, { createdAt: 1 });
+  const offset = () => page.evaluate(() => JSON.parse(localStorage.getItem(`frha-calibration-${innerWidth}x${innerHeight}`)!).offset);
+  await expect.poll(offset, { timeout: 15_000 }).toBeTruthy();
+  const { x, y } = await offset();
+  expect(x).toBeCloseTo(-128, 0);
+  expect(y).toBeCloseTo(-120, 0);
+  await browser.close();
+});
+
+test("the pointer allows for the window having moved and changed size", async () => {
+  test.setTimeout(90_000);
+  const { browser, page } = await open("/control-studio");
+  // Calibrated in a window of another size whose page started 60 px higher and 40 px further left.
+  await page.evaluate(() => {
+    const zero = Array(11).fill(0);
+    const top = screenY + Math.max(0, outerHeight - innerHeight);
+    const model = { version: 1, createdAt: Date.now(), screen: { width: 1000, height: 500, dpr: 1 }, place: { left: screenX - 40, top: top - 60, zoom: 1 }, mean: zero, std: Array(11).fill(1), wx: [700, ...zero], wy: [400, ...zero], lambda: 1, pose: { yaw: [-3, 3], pitch: [-3, 3], scale: [0, 1] }, validation: null, pointCount: 9, sampleCount: 200 };
+    localStorage.setItem("frha-calibration-1000x500", JSON.stringify(model));
+    localStorage.setItem("frha-eye-settings", JSON.stringify({ snapRadius: 0 }));
+  });
+  await page.reload();
+  await page.getByRole("button", { name: /Start camera/ }).first().click();
+  const on = page.getByRole("button", { name: "Turn on eye control" });
+  await expect(on).toBeEnabled({ timeout: 60_000 });
+  await on.click();
+  const at = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-gaze-ignore]")].map((e) => /translate3d\(([\d.]+)px, ([\d.]+)px/.exec(e.style.transform)).filter(Boolean).map((m) => [Math.round(Number(m![1])), Math.round(Number(m![2]))])[0]);
+  await expect.poll(at, { timeout: 15_000 }).toEqual([660, 340]);
   await browser.close();
 });

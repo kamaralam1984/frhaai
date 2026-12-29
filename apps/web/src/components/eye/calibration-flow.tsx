@@ -17,8 +17,7 @@ import {
 } from "@frha/engines/eye-tracking";
 import { Button } from "@/components/ui/button";
 import { CameraErrorNote } from "@/components/camera/camera-error-note";
-import { clearConfirmed, saveBaseSamples } from "@/lib/engines/calibration-store";
-import { gazeToViewport } from "@/lib/engines/gaze-space";
+import { pagePlace, viewportToGaze } from "@/lib/engines/gaze-space";
 import { useTracking } from "@/lib/engines/tracking-provider";
 import { cn } from "@/lib/utils";
 
@@ -108,7 +107,6 @@ function Check({ ok, label, hint }: { ok: boolean; label: string; hint?: string 
 export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => void }) {
   const t = useTracking();
   const { subscribeFeatures, setEyeControl, setSystemControl, suspendLock, learnFace, learnedFace } = t;
-  const samples = useRef<CalibrationSample[]>([]);
   const [step, setStep] = useState<Step>("intro");
   const [quick, setQuick] = useState(false);
   const [dot, setDot] = useState<{ x: number; y: number; collecting: boolean; index: number; total: number; stage: Stage } | null>(null);
@@ -188,9 +186,9 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
       const q = evaluate(measured, val);
       if (window.innerWidth !== W || Math.abs(window.innerHeight - H) > H * 0.02) throw new Error(RESIZED);
       // Measured on dots it had not seen; now learn from those too, so the pointer knows more places.
-      const all = [...calib, ...val];
-      const m = fitCalibration(all, screen);
+      const m = fitCalibration([...calib, ...val], screen);
       m.validation = q;
+      m.place = pagePlace() ?? undefined;
       if (onlyMe) {
         const owner = learnedFace();
         if (!owner) throw new Error("Your face couldn't be recognised clearly. Sit alone in front of the camera in good light and try again.");
@@ -199,7 +197,6 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
       setDot(null);
       setModel(m);
       setQuality(q);
-      samples.current = all;
       setStep("result");
     } catch (err) {
       setDot(null);
@@ -225,12 +222,10 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
     setSystemControl(false);
     try {
       const middle = { x: Math.round(window.innerWidth / 2), y: Math.round(window.innerHeight / 2) };
-      // The desktop app may use a full-screen calibration in a smaller window.
-      const o = gazeToViewport(current.screen, 0, 0);
-      const seen = (await collectAt([middle], "recenter")).map((s) => ({ ...s, target: { x: middle.x - o.x, y: middle.y - o.y } }));
-      const fixed = recenter(current, seen);
-      clearConfirmed(current.screen);
-      t.setCalibration(fixed);
+      // The window may have changed since calibrating.
+      const target = viewportToGaze(current, middle);
+      const seen = (await collectAt([middle], "recenter")).map((s) => ({ ...s, target }));
+      t.setCalibration(recenter(current, seen));
       setDot(null);
       setRecentered(true);
       setStep("intro");
@@ -295,7 +290,7 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
         <>
           <h2 className="text-xl font-semibold text-fg">Calibrate eye control</h2>
           <p className="mt-2 max-w-xl text-muted">
-            Dots will appear one by one, right up to the edges of the screen. Look at each dot until it shrinks.
+            Dots will appear one by one, right up to the edges of the screen. Look at each dot until it shrinks, the way you normally look at things: turning your head is fine.
             {quick ? " It takes about 20 seconds" : " Once, you'll be asked to move your head while looking at a dot. It takes about 45 seconds"}, including 6 extra dots that measure the accuracy.
           </p>
           {t.calibration && isOldCalibration(t.calibration) && (
@@ -366,7 +361,7 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
               </dl>
               <p className="mt-4 text-sm text-muted">
                 Measured on {quality.points.length} test points that weren&apos;t used for learning.{" "}
-                {quality.rating === "poor" ? "Try better lighting, keep your head still, and recalibrate." : "Large buttons and snap-to-button will feel accurate."}
+                {quality.rating === "poor" ? "The pointer would often miss with this. Put a light in front of you, sit the way you will use it, and calibrate again." : "Large buttons and snap-to-button will feel accurate."}
               </p>
             </div>
             <figure aria-label="Validation points: target versus estimate" className="relative aspect-video overflow-hidden rounded-lg border border-line bg-surface-2">
@@ -384,17 +379,18 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
             </figure>
           </div>
           <div className="mt-8 flex flex-wrap gap-3">
+            {quality.rating === "poor" && <Button size="lg" onClick={() => { setQuick(false); setStep("setup"); }}>Calibrate again</Button>}
             <Button
               size="lg"
+              variant={quality.rating === "poor" ? "secondary" : "primary"}
               onClick={() => {
-                saveBaseSamples(samples.current, model.screen);
                 t.setCalibration(model);
                 onDone?.(model);
               }}
             >
-              Save and use
+              {quality.rating === "poor" ? "Use it anyway" : "Save and use"}
             </Button>
-            <Button size="lg" variant="secondary" onClick={() => setStep("setup")}>Recalibrate</Button>
+            {quality.rating !== "poor" && <Button size="lg" variant="secondary" onClick={() => setStep("setup")}>Recalibrate</Button>}
           </div>
         </>
       )}

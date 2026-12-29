@@ -97,6 +97,24 @@ try {
   check("and the owner gets control back", back?.owner === "owner", JSON.stringify(back));
   await site.bringToFront();
 
+  // A calibration from earlier: the pointer is lined up as soon as control starts.
+  // The photo can't follow dots, so its own calibration is mostly noise; this one always gives one place.
+  const made = (at) => popup.evaluate(async (at) => {
+    const { model } = await chrome.storage.local.get("model");
+    if (!at) return model.createdAt;
+    await chrome.runtime.sendMessage({ type: "popup:stop" });
+    const flat = (v) => [v, ...model.mean.map(() => 0)];
+    await chrome.storage.local.set({ model: { ...model, createdAt: at, wx: flat(700), wy: flat(400), offset: undefined } });
+    await chrome.runtime.sendMessage({ type: "popup:start" });
+  }, at);
+  await made(1);
+  let lined = false;
+  for (let i = 0; i < 60 && !lined; i++) {
+    await site.waitForTimeout(500);
+    lined = (await made()) > 1;
+  }
+  check("an older calibration is re-centred when control starts", lined);
+
   // 3. Gaze reaches the page's content script (pointer host appears)
   const appeared = await site.waitForFunction(() => !!document.querySelector("html > div[data-gaze-ignore]"), null, { timeout: 30000 }).then(() => true).catch(() => false);
   check("gaze pointer appears on a normal website", appeared);

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Eye, EyeOff, RotateCcw } from "lucide-react";
+import { isOldCalibration } from "@frha/engines/eye-tracking";
 import { GAZE_TOOL_LABELS, type GazeToolSettings } from "@frha/engines/gaze-tools";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,12 @@ export function EyeControlPanel() {
         {!canEnable && (
           <p className="text-sm text-muted">
             {t.phase !== "running" ? "Start the camera first." : "Calibrate first so the pointer knows where you're looking."}
+          </p>
+        )}
+        {t.calibration && (q?.rating === "poor" || isOldCalibration(t.calibration)) && (
+          <p role="status" className="rounded-lg bg-warning-soft p-3 text-sm text-warning-text">
+            {q?.rating === "poor" ? `This calibration misses by about ${q.meanErrorPx} px, so the pointer won't be where you look.` : "Eye tracking has improved since you last calibrated."}{" "}
+            <Link href="/calibrate" className="font-medium underline">Calibrate again</Link> with all 13 dots.
           </p>
         )}
         <Slider id="dwell" label="Dwell time to click" value={t.settings.dwellMs} min={500} max={2500} step={100} onChange={(v) => t.updateSettings({ dwellMs: v })} format={(v) => `${(v / 1000).toFixed(1)} s`} />

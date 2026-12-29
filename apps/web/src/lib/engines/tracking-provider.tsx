@@ -100,6 +100,8 @@ interface TrackingCtx {
   getLog: () => LogEntry[];
   calibration: CalibrationModel | null;
   setCalibration: (m: CalibrationModel | null) => void;
+  /** A click was confirmed this far from the measured gaze (in the calibration's coordinates) */
+  nudgeCalibration: (dx: number, dy: number) => void;
   eyeControl: boolean;
   setEyeControl: (on: boolean) => void;
   /** Desktop app: gaze is moving the real mouse pointer, in any app */
@@ -713,6 +715,15 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Doesn't restart the smoothing like setCalibration does: the pointer is in use.
+  const nudgeCalibration = useCallback((dx: number, dy: number) => {
+    const m = eyeRef.current?.nudge(dx, dy);
+    if (!m) return;
+    saveCalibration(m);
+    calibrationRef.current = m;
+    setCalibrationState(m);
+  }, []);
+
   // Rotating a phone or resizing the window changes where things are: use the calibration made for the
   // new size, or say plainly that one is needed instead of pointing at the wrong place.
   useEffect(() => {
@@ -786,12 +797,12 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
       subscribeFacePose: facePoseHub.subscribe, subscribeFaceGesture: faceGestureHub.subscribe,
       subscribeHandFrame: handFrameHub.subscribe, subscribeHandGesture: handGestureHub.subscribe,
       subscribeTranscript: transcriptHub.subscribe, subscribeVoiceCommand: voiceCmdHub.subscribe, subscribeLog: logHub.subscribe, getLog,
-      calibration, setCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, lastFeatures, recenterFace, muteFaceActions,
+      calibration, setCalibration, nudgeCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, lastFeatures, recenterFace, muteFaceActions,
       inputs, updateInputs,
       voicePhase, voiceError, voiceProcessing: inputs.voice.engine === "vosk" ? "offline" : "cloud", startVoice, stopVoice, typeCommand,
       dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce,
     }),
-    [phase, error, loadingModel, devices, activeDevice, stream, facePresent, owner, learnFace, learnedFace, start, stopCamera, selectDevice, emergencyStop, cameraStatus, faceStatus, eyeStatus, blinkStatus, faceMoveStatus, handStatus, voiceStatus, frameHub.subscribe, featureHub.subscribe, gazeHub.subscribe, blinkSignalHub.subscribe, blinkGestureHub.subscribe, facePoseHub.subscribe, faceGestureHub.subscribe, handFrameHub.subscribe, handGestureHub.subscribe, transcriptHub.subscribe, voiceCmdHub.subscribe, logHub.subscribe, getLog, calibration, setCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, recenterFace, muteFaceActions, inputs, updateInputs, voicePhase, voiceError, startVoice, stopVoice, typeCommand, dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce],
+    [phase, error, loadingModel, devices, activeDevice, stream, facePresent, owner, learnFace, learnedFace, start, stopCamera, selectDevice, emergencyStop, cameraStatus, faceStatus, eyeStatus, blinkStatus, faceMoveStatus, handStatus, voiceStatus, frameHub.subscribe, featureHub.subscribe, gazeHub.subscribe, blinkSignalHub.subscribe, blinkGestureHub.subscribe, facePoseHub.subscribe, faceGestureHub.subscribe, handFrameHub.subscribe, handGestureHub.subscribe, transcriptHub.subscribe, voiceCmdHub.subscribe, logHub.subscribe, getLog, calibration, setCalibration, nudgeCalibration, eyeControl, setEyeControl, systemControl, setSystemControl, settings, updateSettings, recenterFace, muteFaceActions, inputs, updateInputs, voicePhase, voiceError, startVoice, stopVoice, typeCommand, dispatch, paused, setPaused, pendingConfirm, resolveConfirm, sosActive, cancelSos, lastAction, announce],
   );
 
   return (

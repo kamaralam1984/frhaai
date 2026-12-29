@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { evaluate, facingAway, fitCalibration, isOldCalibration, validationPoints, predict, recenter, refitWithExtra, thirteenPointGrid, type CalibrationModel, type CalibrationSample } from "../src/eye-tracking/calibration";
+import { evaluate, facingAway, fitCalibration, isOldCalibration, validationPoints, predict, recenter, shouldCheckCentre, thirteenPointGrid, type CalibrationModel, type CalibrationSample } from "../src/eye-tracking/calibration";
 import { BlinkGuard } from "../src/eye-tracking/eye-engine";
 import { movePlace, viewportPlace } from "../src/eye-tracking/viewport-place";
 import { GazeStabilizer } from "../src/math";
+import * as turner from "./head-turner-sim";
 import { H, STILL, W, look, rng, type Head } from "./eye-sim";
 
 const screen = { width: W, height: H, dpr: 1 };
@@ -50,16 +51,17 @@ describe("calibration on the simulated eye", () => {
     expect(full).toBeLessThan(plain * 0.7);
   });
 
-  it("re-centres after a change of posture and keeps the shift when refining", () => {
+  it("re-centres after a change of posture, but not while the eyes wander", () => {
     const { n, base, full } = fits[0]!;
     const shifted: CalibrationModel = { ...full, offset: { x: 150, y: -90 } };
     const c = { x: W / 2, y: H / 2 };
     const fixed = recenter(shifted, Array.from({ length: 30 }, () => ({ target: c, features: look(c.x, c.y, n) })));
     expect(error(shifted, n)).toBeGreaterThan(130);
     expect(error(fixed, n)).toBeLessThan(45);
-    const extra = Array.from({ length: 6 }, () => ({ target: { x: 300, y: 200 }, features: look(300, 200, n) }));
-    const refined = refitWithExtra(base, extra, fixed);
-    expect(refined.offset).toEqual(fixed.offset);
+    expect(shouldCheckCentre(fixed)).toBe(false);
+    expect(shouldCheckCentre({ ...fixed, createdAt: Date.now() - 600_000 })).toBe(true);
+    const wander = Array.from({ length: 30 }, (_, i) => ({ target: c, features: look(i % 2 ? 100 : W - 100, c.y, n) }));
+    expect(() => recenter(full, wander)).toThrow(/Keep looking/);
     expect(() => recenter({ ...full, offset: { x: 1400, y: 0 } }, base.slice(0, 30))).toThrow(/calibrate again/);
   });
 
@@ -73,7 +75,6 @@ describe("calibration on the simulated eye", () => {
     expect(isOldCalibration(fits[0]!.full)).toBe(false);
     // New frames carry the extra signals; an old model must ignore them.
     expect(error(m, rng(3))).toBeLessThan(120);
-    expect(isOldCalibration(refitWithExtra(old, dots(rng(10)).slice(0, 5), m))).toBe(true);
   });
 });
 
@@ -152,5 +153,43 @@ describe("real-life use", () => {
     }
     console.log("edge error px", mean(before).toFixed(1), "->", mean(after).toFixed(1));
     expect(mean(after)).toBeLessThanOrEqual(mean(before) * 1.02);
+  });
+});
+
+describe("someone who looks around by turning the head", () => {
+  const size = { width: turner.W, height: turner.H, dpr: 1 };
+  const spotsOn = [0.04, 0.5, 0.96].flatMap((y) => [0.03, 0.5, 0.97].map((x) => ({ x: x * turner.W, y: y * turner.H })));
+  const off = (p: turner.Person, m: CalibrationModel) =>
+    mean(spotsOn.map((t) => {
+      const q = turner.watch(p, t.x, t.y, 2200).slice(-12).map((f) => predict(m, f));
+      return Math.hypot(mean(q.map((r) => r.x)) - t.x, mean(q.map((r) => r.y)) - t.y);
+    }));
+
+  it("is accurate, and is again after sitting differently and re-centring", () => {
+    const fresh: number[] = [], moved: number[] = [], fixed: number[] = [];
+    for (let s = 1; s <= 8; s++) {
+      const p = turner.person(rng(s));
+      const m = fitCalibration([...turner.record(p, thirteenPointGrid(turner.W, turner.H)), ...turner.headStep(p), ...turner.record(p, validationPoints(turner.W, turner.H))], size);
+      fresh.push(off(p, m));
+      p.sit.dx += 1; p.sit.dy += 1.5; p.sit.dz += 3; p.sit.slump += 0.05;
+      moved.push(off(p, m));
+      fixed.push(off(p, recenter(m, turner.record(p, [{ x: turner.W / 2, y: turner.H / 2 }]))));
+    }
+    console.log("head turner px: fresh", mean(fresh).toFixed(0), "sat differently", mean(moved).toFixed(0), "re-centred", mean(fixed).toFixed(0));
+    expect(mean(fresh)).toBeLessThan(100);
+    expect(mean(fixed)).toBeLessThan(110);
+    expect(mean(fixed)).toBeLessThan(mean(moved) / 2);
+  });
+
+  it("doesn't take looking at the edge of the screen for looking away", () => {
+    const p = turner.person(rng(1), 1);
+    const m = fitCalibration(turner.record(p, thirteenPointGrid(turner.W, turner.H)), size);
+    // The head angles of a real calibration: middle -0.03, right edge -0.375, left edge 0.16.
+    const real: CalibrationModel = { ...m, pose: { ...m.pose, home: { yaw: -0.03, pitch: -0.08 }, reach: { yaw: [-0.345, 0.19], pitch: [-0.09, 0.23] } } };
+    expect(facingAway({ ...real, pose: { ...real.pose, reach: undefined } }, { yaw: -0.4, pitch: -0.08 })).toBe(true); // before
+    expect(facingAway(real, { yaw: -0.4, pitch: -0.08 })).toBe(false);
+    expect(facingAway(real, { yaw: -0.65, pitch: -0.08 })).toBe(true);
+    expect(facingAway(real, { yaw: 0.4, pitch: -0.08 })).toBe(true);
+    expect(facingAway(m, { yaw: m.pose.home!.yaw + m.pose.reach!.yaw[1] + 0.1, pitch: m.pose.home!.pitch })).toBe(false);
   });
 });
