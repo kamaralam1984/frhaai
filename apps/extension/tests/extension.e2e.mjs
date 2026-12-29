@@ -42,8 +42,25 @@ try {
   const id = new URL(sw.url()).host;
   check("extension loads and service worker starts", !!id, id);
 
+  // Chrome's own error list, the one behind the red "Errors" button.
+  const manager = await ctx.newPage();
+  await manager.goto("chrome://extensions");
+  await manager.evaluate(async (id) => {
+    await chrome.developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
+    await chrome.developerPrivate.updateExtensionConfiguration({ extensionId: id, errorCollection: true });
+  }, id);
+  const errors = () => manager.evaluate(async (id) => {
+    const i = await chrome.developerPrivate.getExtensionInfo(id);
+    return [...i.runtimeErrors, ...i.manifestErrors].map((e) => e.message.slice(0, 200));
+  }, id);
+
   // 1. Calibration page (grants camera permission to the extension, calibrates)
   const cal = await ctx.newPage();
+  // The vision library reports statistics once a minute; make that every second so the test sees it.
+  await cal.addInitScript(() => {
+    const every = window.setInterval.bind(window);
+    window.setInterval = (fn, ms, ...rest) => every(fn, ms === 60_000 ? 1000 : ms, ...rest);
+  });
   await cal.goto(`chrome-extension://${id}/calibrate.html`);
   await cal.click("#start");
   await cal.waitForFunction(() => document.querySelector("#face")?.textContent === "Detected", null, { timeout: 60000 });
@@ -53,6 +70,8 @@ try {
   const resultText = await cal.textContent("#result");
   check("calibration completes and reports measured accuracy", /Saved\..*average error \d+px/.test(resultText ?? ""), resultText ?? "");
   check("still photo is not reported as good accuracy", !/Accuracy: good/.test(resultText ?? ""));
+  const calErrors = await errors();
+  check("calibrating leaves no errors in Chrome's list", calErrors.length === 0, calErrors.join(" | "));
   await cal.close();
 
   // 2. Start tracking from the popup
@@ -174,6 +193,8 @@ try {
   check("Close tab asks first", (await tabs()).length === n0 + 1 && (await ours(640, 400)));
   await look(siteTab.id, 540, 440, 1500);
   check("Close tab closes after Yes", !(await tabs()).some((t) => t.id === siteTab.id));
+  const allErrors = await errors();
+  check("Chrome shows no Errors button after the whole run", allErrors.length === 0, allErrors.join(" | "));
 } catch (err) {
   check("unexpected error", false, String(err?.message ?? err));
 } finally {

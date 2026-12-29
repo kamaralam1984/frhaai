@@ -2,6 +2,10 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [Unreleased]
+### Fixed (extension 0.8.1)
+- Chrome showed a red "Errors" button although nothing was wrong: it lists every usage-statistics request that the extension blocks. Those requests are now dropped before they are made.
+
 ## [1.7.0-beta] — 2026-12-29 — Pointer where you look
 ### Fixed (website and extension 0.8.0)
 - **Sitting differently** than when calibrating moved the whole pointer. It now lines itself up (look at one dot for 2 seconds) each time control starts, unless the calibration is less than 2 minutes old.

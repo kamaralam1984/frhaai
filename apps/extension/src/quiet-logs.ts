@@ -12,3 +12,15 @@ for (const level of ["error", "warn"] as const) {
     else original(...args);
   };
 }
+
+/**
+ * MediaPipe also posts usage statistics to Google once a minute. The extension's security policy blocks
+ * that, but Chrome lists every blocked request under "Errors". Drop them here so nothing is even tried;
+ * the policy stays as the safety net. An OK answer keeps the library from reporting a failure.
+ */
+const STATISTICS = "https://odml.pa.googleapis.com/";
+const realFetch = globalThis.fetch.bind(globalThis);
+globalThis.fetch = (input, init) => {
+  const url = input instanceof Request ? input.url : String(input);
+  return url.startsWith(STATISTICS) ? Promise.resolve(new Response(null, { status: 204 })) : realFetch(input, init);
+};
