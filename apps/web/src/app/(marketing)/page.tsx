@@ -189,7 +189,7 @@ export default function HomePage() {
             <ul className="mt-8 grid gap-4 text-lg">
               {[
                 { icon: ShieldCheck, t: "Processed on your device" },
-                { icon: Lock, t: "No video or face data stored" },
+                { icon: Lock, t: "Video and face data stay on your device" },
                 { icon: UserRound, t: "No account needed" },
                 { icon: Languages, t: "Hindi and English" },
               ].map(({ icon: Icon, t }) => (

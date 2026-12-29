@@ -3,7 +3,7 @@
 Engineering commitments that the public privacy page (`/privacy`) relies on. Any change here must update that page.
 
 1. Camera frames are processed in the browser only and never uploaded by default.
-2. No video, audio, face images, landmarks or biometric templates are stored, locally or on servers.
+2. No video, audio, face images or landmarks are stored, locally or on servers. If the user chooses "Only my face can control", a biometric face code (128 numbers) is stored on their device with the calibration. It is made only after that choice, is never sent to a server (account sync removes it on both sides) and goes away when they calibrate without it. Counsel should review this (biometric data, e.g. DPDP Act, GDPR Art. 9).
 3. Calibration is stored as numeric model coefficients only, in the browser (IndexedDB) and synced only with explicit consent.
 4. Browser speech recognition (Chrome/Edge) is cloud-processed by the browser vendor. The UI must label it "Cloud (browser)". Offline engines are labelled "Offline".
 5. Guest Mode: every core feature works without an account.

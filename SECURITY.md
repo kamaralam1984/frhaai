@@ -10,7 +10,7 @@
 - **Secrets:** provider API keys encrypted with AES-256-GCM (`SECRETS_KEY`), never returned to the browser (only a masked preview); all secrets server-side env vars; `.env*` git-ignored.
 - **Spending safety:** providers with no monthly limit or no price are never called; FREE mode never calls providers; cloud AI also needs an explicit feature flag.
 - **Audit log:** admin changes, provider tests, mode changes and account deletions (non-sensitive metadata only).
-- **Privacy:** camera/microphone processing on-device; no video/audio/face data stored; calibration synced only with consent; data export and account deletion endpoints.
+- **Privacy:** camera/microphone processing on-device; no video/audio/face images stored; the optional face code ("Only my face") stays on the device; calibration synced only with consent; data export and account deletion endpoints.
 - **Extension:** minimal permissions (storage, offscreen, tabs, activeTab, host access for the pointer), MV3 CSP with only `wasm-unsafe-eval`, closed shadow root for UI, never interacts with password fields, confirms form submits on pages with password/payment fields, default blocklist for banking/sign-in/checkout pages.
 - **Desktop app:** context isolation, sandboxed renderer, no Node APIs in the page, narrow validated IPC (coordinates clamped, NaN rejected), media permission only for the Frha AI origin, external links open in the system browser, global emergency-stop shortcut.
 
