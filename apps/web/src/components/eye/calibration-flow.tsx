@@ -171,16 +171,20 @@ export function CalibrationFlow({ onDone }: { onDone?: (m: CalibrationModel) => 
       const calib = await collectAt(quick ? fivePointGrid(W, H) : thirteenPointGrid(W, H), "calibrate");
       // Eyes on one dot while the head moves: teaches the model to tell head movement from eye movement.
       if (!quick) calib.push(...(await collectAt([{ x: Math.round(W / 2), y: Math.round(H / 2) }], "head")));
-      const m = fitCalibration(calib, { width: W, height: H, dpr: window.devicePixelRatio || 1 });
+      const screen = { width: W, height: H, dpr: window.devicePixelRatio || 1 };
+      const measured = fitCalibration(calib, screen);
       if (window.innerWidth !== W || Math.abs(window.innerHeight - H) > H * 0.02) throw new Error(RESIZED);
       const val = await collectAt(validationPoints(W, H), "validate");
-      const q = evaluate(m, val);
+      const q = evaluate(measured, val);
       if (window.innerWidth !== W || Math.abs(window.innerHeight - H) > H * 0.02) throw new Error(RESIZED);
+      // Measured on dots it had not seen; now learn from those too, so the pointer knows more places.
+      const all = [...calib, ...val];
+      const m = fitCalibration(all, screen);
       m.validation = q;
       setDot(null);
       setModel(m);
       setQuality(q);
-      samples.current = calib;
+      samples.current = all;
       setStep("result");
     } catch (err) {
       setDot(null);

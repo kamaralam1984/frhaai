@@ -1,7 +1,7 @@
 import { BaseEngine, RateMeter } from "../core";
 import type { FaceEngine, FaceFrame } from "../face/face-engine";
 import { GazeStabilizer } from "../math/gaze-stabilizer";
-import { predict, type CalibrationModel } from "./calibration";
+import { facingAway, predict, type CalibrationModel } from "./calibration";
 import { extractGazeFeatures, type GazeFeatures } from "./features";
 
 export interface EyeEngineConfig {
@@ -15,6 +15,9 @@ export interface GazePoint {
   /** Viewport CSS pixels, smoothed */
   x: number;
   y: number;
+  /** Smoothed but not limited to the calibrated window: the page may reach further now (full screen) */
+  freeX: number;
+  freeY: number;
   /** Unsmoothed model output */
   rawX: number;
   rawY: number;
@@ -118,6 +121,19 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
     this.emitStatus();
   }
 
+  /**
+   * A confirmed click shows how far off the gaze was. Move a small part of the way each time, so the
+   * pointer follows slow changes in posture without one wrong click upsetting it.
+   */
+  nudge(dx: number, dy: number) {
+    const m = this.config?.model;
+    if (!m || !Number.isFinite(dx + dy)) return null;
+    const part = (d: number) => Math.min(Math.max(d * 0.15, -15), 15);
+    const offset = { x: (m.offset?.x ?? 0) + part(dx), y: (m.offset?.y ?? 0) + part(dy) };
+    this.config = { ...this.config, model: { ...m, offset } };
+    return this.config.model;
+  }
+
   getModel() {
     return this.config?.model ?? null;
   }
@@ -153,7 +169,7 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
     if (!model) return;
     const raw = predict(model, f);
     const eyesClosed = f.blink > (model.closedAt ?? 0.5);
-    const confidence = this.confidence(f, model, eyesClosed);
+    const confidence = facingAway(model, f) ? 0 : this.confidence(f, model, eyesClosed);
     this.lastConfidence = confidence;
     // Hold the cursor still while the eyes are closed or the lids are on their way (blinks shouldn't fling it).
     if (this.lids.hold(f.blink, eyesClosed, frame.timestamp)) return;
@@ -163,6 +179,8 @@ export class EyeTrackingEngine extends BaseEngine<EyeEngineConfig, EyeExtra> {
     const g: GazePoint = {
       x: Math.min(Math.max(sm.x, 0), w),
       y: Math.min(Math.max(sm.y, 0), h),
+      freeX: sm.x,
+      freeY: sm.y,
       rawX: raw.x,
       rawY: raw.y,
       confidence,

@@ -9,6 +9,7 @@ export default defineBackground(() => {
   let status: ExtStatus = { state: "off", calibrated: false, facePresent: false };
   let activeTabId: number | null = null;
   let activeTabUrl: string | undefined;
+  let activeZoom = 1;
   // Gaze arrives ~30 times a second; reading storage and the tab each time wastes CPU.
   let settingsCache: Promise<ExtSettings> | null = null;
   const cachedSettings = () => (settingsCache ??= getSettings());
@@ -67,6 +68,7 @@ export default defineBackground(() => {
     const prev = activeTabId;
     activeTabId = tab?.id ?? null;
     activeTabUrl = tab?.url;
+    if (tab?.id !== undefined) activeZoom = await chrome.tabs.getZoom(tab.id).catch(() => 1);
     if (prev !== null && prev !== activeTabId) await chrome.tabs.sendMessage(prev, { type: "content:hide" } satisfies Msg).catch(() => {});
   }
 
@@ -104,6 +106,10 @@ export default defineBackground(() => {
   });
   chrome.tabs.onActivated.addListener(() => void refreshActiveTab());
   chrome.windows.onFocusChanged.addListener(() => void refreshActiveTab());
+  // Every site can have its own zoom.
+  chrome.tabs.onZoomChange.addListener((z) => {
+    if (z.tabId === activeTabId) activeZoom = z.newZoomFactor;
+  });
   chrome.tabs.onUpdated.addListener((id, change) => {
     if (id === activeTabId && change.url) activeTabUrl = change.url;
   });
@@ -119,7 +125,7 @@ export default defineBackground(() => {
         return true;
       case "popup:status":
         void getModel().then((m) => {
-          setStatus({ calibrated: !!m, quality: m?.validation?.rating });
+          setStatus({ calibrated: !!m, quality: m?.validation?.rating, outdated: !!m && !m.place });
           reply(status);
         });
         return true;
@@ -133,7 +139,7 @@ export default defineBackground(() => {
         if (activeTabId === null || isRestricted(activeTabUrl)) return false;
         const tabId = activeTabId;
         void cachedSettings()
-          .then((settings) => chrome.tabs.sendMessage(tabId, { type: "content:gaze", x: msg.x, y: msg.y, confidence: msg.confidence, screenW: msg.screenW, screenH: msg.screenH, settings } satisfies Msg))
+          .then((settings) => chrome.tabs.sendMessage(tabId, { type: "content:gaze", x: msg.x, y: msg.y, confidence: msg.confidence, screenW: msg.screenW, screenH: msg.screenH, place: msg.place, zoom: activeZoom, settings } satisfies Msg))
           .catch(() => {});
         return false;
       }
@@ -161,7 +167,7 @@ export default defineBackground(() => {
         if (activeTabId !== null) void chrome.tabs.sendMessage(activeTabId, { type: "content:gesture", source: msg.source, gesture: msg.gesture } satisfies Msg).catch(() => {});
         return false;
       case "calibration:saved":
-        void getModel().then((m) => setStatus({ calibrated: !!m, quality: m?.validation?.rating }));
+        void getModel().then((m) => setStatus({ calibrated: !!m, quality: m?.validation?.rating, outdated: !!m && !m.place }));
         return false;
       default:
         return false;

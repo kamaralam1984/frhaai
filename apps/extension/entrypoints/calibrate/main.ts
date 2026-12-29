@@ -1,7 +1,7 @@
 import "../../src/quiet-logs";
 import "../../src/ui.css";
 import { CameraEngine } from "@frha/engines/camera";
-import { EyeTrackingEngine, evaluate, fitCalibration, thirteenPointGrid, validationPoints, type CalibrationSample, type GazeFeatures } from "@frha/engines/eye-tracking";
+import { EyeTrackingEngine, evaluate, fitCalibration, thirteenPointGrid, validationPoints, viewportPlace, type CalibrationSample, type GazeFeatures } from "@frha/engines/eye-tracking";
 import { FaceEngine } from "@frha/engines/face";
 import type { Msg } from "../../src/messages";
 
@@ -80,13 +80,18 @@ $("go").onclick = async () => {
     const calib = await collect(thirteenPointGrid(W, H), "Calibrating");
     const middle = [{ x: Math.round(W / 2), y: Math.round(H / 2) }];
     calib.push(...(await collect(middle, "Keep looking at the dot and slowly turn your head left, right, up and down. If you can't, just keep looking.", true)));
-    const model = fitCalibration(calib, { width: W, height: H, dpr: devicePixelRatio });
+    const screen = { width: W, height: H, dpr: devicePixelRatio };
+    const measured = fitCalibration(calib, screen);
     const val = await collect(validationPoints(W, H), "Checking accuracy");
     if (innerWidth !== W || innerHeight !== H) throw new Error("The window size changed. Keep it the same while calibrating.");
-    model.validation = evaluate(model, val);
+    const validation = evaluate(measured, val);
+    // Measured on dots it had not seen; now learn from those too, so the pointer knows more places.
+    const model = fitCalibration([...calib, ...val], screen);
+    model.validation = validation;
+    model.place = viewportPlace(await chrome.tabs.getZoom());
     await chrome.storage.local.set({ model });
     await chrome.runtime.sendMessage({ type: "calibration:saved" } satisfies Msg).catch(() => {});
-    $("result").textContent = `Saved. Accuracy: ${model.validation.rating} (average error ${model.validation.meanErrorPx}px, ${model.validation.errorPctDiag}% of screen). Close this tab and press Start in the Frha AI popup.`;
+    $("result").textContent = `Saved. Accuracy: ${validation.rating} (average error ${validation.meanErrorPx}px, ${validation.errorPctDiag}% of screen). Close this tab and press Start in the Frha AI popup.`;
   } catch (err) {
     $("result").textContent = `Calibration didn't finish: ${(err as Error).message}`;
   } finally {

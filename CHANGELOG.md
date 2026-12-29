@@ -2,6 +2,17 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
+## [1.5.0-beta] — 2026-12-29 — Fixes from real use
+### Fixed (website and extension 0.6.0)
+- **Scrolling up** did nothing on sites with a header that stays in place (YouTube, Google, this website) or when looking at the very top edge.
+- **Pause video when looking away** ignored a turned face, because the head-movement step of the calibration made it look normal. It is now on by default and reacts after about 1.2 s.
+- **Extension pointer** was off in full screen, after moving or resizing the window, and on zoomed sites. It now follows the position on the display. Needs a new calibration.
+
+### Changed
+- The six check dots now also teach the calibration, after they have measured its accuracy.
+- The extension corrects itself a little with every click on a small control.
+- The popup says when an old calibration should be redone. "Tabs and window" is now also in the eye tools.
+
 ## [1.4.0-beta] — 2026-12-29 — Eye tools for the browser
 ### Added (website and extension 0.5.0)
 - **Eye tools** on the right edge of the screen: click menu, keyboard, text, reading mode, re-centre.

@@ -21,7 +21,8 @@ let eye: EyeTrackingEngine | null = null;
 let blink: BlinkEngine | null = null;
 let head: FaceMovementEngine | null = null;
 let lastSent = 0;
-let measuring: CalibrationSample[] | null = null;
+let measuring: { at: { x: number; y: number }; samples: CalibrationSample[] } | null = null;
+let nudges = 0;
 const ticker = new Worker(chrome.runtime.getURL("/tick-worker.js"));
 ticker.onmessage = () => face?.step();
 
@@ -62,16 +63,13 @@ async function start(msg: Extract<Msg, { type: "offscreen:start" }>) {
 
     eye ??= new EyeTrackingEngine();
     if (eye.getStatus().state === "idle") {
-      eye.onFeatures((f) => {
-        const m = eye!.getModel();
-        if (m) measuring?.push({ target: { x: m.screen.width / 2, y: m.screen.height / 2 }, features: f });
-      });
+      eye.onFeatures((f) => measuring?.samples.push({ target: measuring.at, features: f }));
       eye.onGaze((g) => {
         const now = performance.now();
         if (now - lastSent < 30) return; // ~30 Hz to the page
         lastSent = now;
         const m = eye!.getModel();
-        send({ type: "offscreen:gaze", x: g.x, y: g.y, confidence: g.confidence, screenW: m?.screen.width ?? 1, screenH: m?.screen.height ?? 1 });
+        send({ type: "offscreen:gaze", ...(m?.place ? { x: g.freeX, y: g.freeY, place: m.place } : { x: g.x, y: g.y }), confidence: g.confidence, screenW: m?.screen.width ?? 1, screenH: m?.screen.height ?? 1 });
       });
       await eye.init({ face, model: msg.model, responsiveness: msg.settings.responsiveness });
     } else {
@@ -119,13 +117,13 @@ async function stop() {
   video.srcObject = null;
 }
 
-/** The person looks at the middle of the window for a moment; shift the pointer to match. */
-async function fixCentre(): Promise<{ ok: boolean; message: string }> {
+/** The person looks at one point for a moment; shift the pointer to match. */
+async function fixCentre(at?: { x: number; y: number }): Promise<{ ok: boolean; message: string }> {
   const model = eye?.getModel();
   if (!eye || !model || eye.getStatus().state !== "running") return { ok: false, message: "Start eye control first." };
-  measuring = [];
+  measuring = { at: at ?? { x: model.screen.width / 2, y: model.screen.height / 2 }, samples: [] };
   await new Promise((r) => setTimeout(r, 1300));
-  const samples = measuring;
+  const { samples } = measuring;
   measuring = null;
   try {
     const next = recenter(model, samples);
@@ -139,8 +137,12 @@ async function fixCentre(): Promise<{ ok: boolean; message: string }> {
 
 chrome.runtime.onMessage.addListener((msg: Msg, _sender, reply) => {
   if (msg.type === "content:recenter") {
-    void fixCentre().then(reply);
+    void fixCentre(msg.at).then(reply);
     return true;
+  }
+  if (msg.type === "content:confirmed") {
+    const model = eye?.nudge(msg.dx, msg.dy);
+    if (model && ++nudges % 5 === 0) void send({ type: "calibration:update", model });
   }
   if (msg.type === "offscreen:start") void start(msg);
   if (msg.type === "offscreen:stop") void stop();

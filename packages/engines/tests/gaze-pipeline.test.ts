@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { fitCalibration, isOldCalibration, predict, recenter, refitWithExtra, thirteenPointGrid, type CalibrationModel, type CalibrationSample } from "../src/eye-tracking/calibration";
+import { evaluate, facingAway, fitCalibration, isOldCalibration, validationPoints, predict, recenter, refitWithExtra, thirteenPointGrid, type CalibrationModel, type CalibrationSample } from "../src/eye-tracking/calibration";
 import { BlinkGuard } from "../src/eye-tracking/eye-engine";
+import { movePlace, viewportPlace } from "../src/eye-tracking/viewport-place";
 import { GazeStabilizer } from "../src/math";
 import { H, STILL, W, look, rng, type Head } from "./eye-sim";
 
@@ -110,5 +111,46 @@ describe("BlinkGuard", () => {
     g.reset();
     const noisy = Array.from({ length: 30 }, (_, i) => g.hold(i % 2 ? 0.1 : 0.4, false, i * 33));
     expect(noisy.slice(10).some((h) => !h)).toBe(true);
+  });
+});
+
+describe("real-life use", () => {
+  it("knows a turned face from the head-movement step of the calibration", () => {
+    const n = rng(6);
+    const wide = headStage(n).map((s, i) => ({ ...s, features: { ...s.features, yaw: 0.6 * Math.sin(i / 10) } }));
+    const m = fitCalibration([...dots(n), ...wide], screen);
+    expect(m.pose.yaw[1]).toBeGreaterThan(0.5); // the range alone would call a turned face normal
+    expect(facingAway(m, { yaw: 0.5, pitch: 0 })).toBe(true);
+    expect(facingAway(m, { yaw: -0.5, pitch: 0 })).toBe(true);
+    expect(facingAway(m, { yaw: 0.2, pitch: 0.15 })).toBe(false);
+  });
+
+  it("puts the pointer in the right place in full screen, another window and another zoom", () => {
+    // Calibrated below 87 px of tabs and address bar.
+    const cal = viewportPlace(1, { screenX: 0, screenY: 25, outerHeight: 875, innerHeight: 788 });
+    expect(cal.top).toBe(112);
+    const full = viewportPlace(1, { screenX: 0, screenY: 0, outerHeight: 900, innerHeight: 900 });
+    expect(movePlace({ x: 700, y: 400 }, cal, full)).toEqual({ x: 700, y: 512 });
+    const zoomed = viewportPlace(1.25, { screenX: 100, screenY: 25, outerHeight: 875, innerHeight: 630.4 });
+    const p = movePlace({ x: 600, y: 250 }, cal, zoomed);
+    expect(p.x).toBeCloseTo(400);
+    expect(p.y).toBeCloseTo(200);
+    const back = movePlace(p, zoomed, cal);
+    expect(back.x).toBeCloseTo(600);
+  });
+
+  it("loses no accuracy by also learning from the check dots", () => {
+    const before: number[] = [], after: number[] = [];
+    for (const s of [11, 12, 13, 14, 15, 16]) {
+      const n = rng(s);
+      const base = [...dots(n), ...headStage(n)];
+      const check = validationPoints(W, H).flatMap((target) => Array.from({ length: 30 }, () => ({ target, features: look(target.x, target.y, n) })));
+      const m = fitCalibration(base, screen);
+      expect(evaluate(m, check).rating).toBe("good");
+      before.push(error(m, n));
+      after.push(error(fitCalibration([...base, ...check], screen), n));
+    }
+    console.log("edge error px", mean(before).toFixed(1), "->", mean(after).toFixed(1));
+    expect(mean(after)).toBeLessThanOrEqual(mean(before) * 1.02);
   });
 });

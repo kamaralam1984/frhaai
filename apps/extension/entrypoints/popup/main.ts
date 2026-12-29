@@ -13,6 +13,7 @@ async function render(st?: ExtStatus) {
   badge.textContent = status.state === "running" ? (status.facePresent ? "On · face seen" : "On · no face") : status.state === "starting" ? "Starting…" : status.state === "error" ? "Error" : "Off";
   badge.className = `badge ${status.state === "running" ? "on" : status.state === "error" ? "err" : ""}`;
   $("msg").textContent = status.error ?? (status.calibrated ? `Calibrated${status.quality ? ` · ${status.quality} accuracy` : ""}.` : "Not calibrated yet. Press Calibrate first.");
+  if (status.outdated && !status.error) $("msg").textContent = "Please calibrate again: this version tracks better, but only with a new calibration.";
   $("calibrate").textContent = status.calibrated ? "Recalibrate" : "Calibrate";
 }
 

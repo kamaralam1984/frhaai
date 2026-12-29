@@ -2,7 +2,7 @@ import { DwellSelector, TargetIndex, findSnapTarget, magnetPoint } from "../acti
 import { AttentionMap, LookAway, type AttentionData } from "./attention";
 import { KEY_LAYOUTS, KEY_LAYOUT_LABELS, type KeyLayout } from "./keyboard-layouts";
 import { backspace, doubleClick, drag, fieldText, isTextField, pressEnter, rightClick, typeText } from "./page-input";
-import { EdgeScroller, isPinned, scrollTarget } from "./scroll";
+import { EdgeScroller, pinnedBar, pinnedBars, scrollTarget } from "./scroll";
 import { defaultGazeToolSettings, type GazeToolSettings, type ToolAction } from "./settings";
 import { TextPick, copyText, translateOnDevice, translationTarget } from "./text";
 import { suggestCommon } from "./words";
@@ -17,6 +17,8 @@ export interface GazeToolsHost {
   recenter(): Promise<string>;
   toast(text: string): void;
   suggest?(prefix: string): string[];
+  /** Show the tab and window controls, where the app has them */
+  browserBar?(): void;
   loadAttention?(page: string): Promise<AttentionData | null>;
   /** null deletes what was stored for the page */
   saveAttention?(page: string, data: AttentionData | null): void;
@@ -26,8 +28,6 @@ export interface GazeToolsOptions {
   zIndex: number;
   dwellMs: () => number;
   snapRadius: () => number;
-  /** Strip at the very top that belongs to something else */
-  topInset?: () => number;
 }
 
 export interface ToolPointer {
@@ -162,7 +162,7 @@ export class GazeTools {
 
   update(x: number, y: number, low: boolean, now: number): ToolPointer | null {
     const onScreen = !low && x >= 0 && y >= 0 && x <= innerWidth && y <= innerHeight;
-    if (onScreen && this.settings.pauseOnLookAway) this.away.looking(now);
+    if (onScreen && this.settings.lookAwayPause) this.away.looking(now);
     const dt = this.lastGaze ? now - this.lastGaze : 0;
     this.lastGaze = now;
     const dock = this.settings.dock || this.reading; // the only way out of reading mode with the eyes
@@ -188,7 +188,13 @@ export class GazeTools {
     if (this.settings.edgeScroll) {
       const el = document.elementFromPoint(Math.min(x, innerWidth - 1), Math.min(y, innerHeight - 1));
       const cx = Math.min(Math.max(x, 1), innerWidth - 2);
-      const v = this.scroller.speed(y, innerHeight, now, (dir) => !isPinned(el) && !!scrollTarget(cx, innerHeight / 2, dir), this.opts.topInset?.() ?? 0);
+      const allowed = (dir: 1 | -1) => {
+        if (!scrollTarget(cx, innerHeight / 2, dir)) return false;
+        // At (or past) the very edge nobody is aiming at a button.
+        if (dir > 0 ? y >= innerHeight - 4 : y <= Math.max(16, innerHeight * 0.025)) return true;
+        return !pinnedBar(el) || !this.onControl(x, y, now);
+      };
+      const v = this.scroller.speed(y, innerHeight, now, allowed, pinnedBars(cx));
       if (v) {
         this.velocity = v;
         this.scrollPoint = { x: cx, y: innerHeight / 2 };
@@ -206,7 +212,7 @@ export class GazeTools {
   frame(now: number) {
     const dt = Math.min(now - this.lastFrame, 100);
     this.lastFrame = now;
-    if (this.settings.pauseOnLookAway && !document.hidden && this.away.check(now)) this.host.toast("⏸ Paused while you look away");
+    if (this.settings.lookAwayPause && !document.hidden && this.away.check(now)) this.host.toast("⏸ Paused while you look away");
     if (this.mapShown) this.drawMap();
     if (!this.velocity || now - this.lastGaze > 300) return;
     const target = scrollTarget(this.scrollPoint.x, this.scrollPoint.y, this.velocity > 0 ? 1 : -1);
@@ -304,6 +310,10 @@ export class GazeTools {
       return { x: s.x, y: s.y, progress: 0 };
     }
     return { x: s.x, y: s.y, progress };
+  }
+
+  private onControl(x: number, y: number, now: number) {
+    return this.index.get({ radius: 0 }, now).some(({ rect: r }) => x > r.left - 12 && x < r.right + 12 && y > r.top - 12 && y < r.bottom + 12);
   }
 
   private near(x: number, y: number): HTMLElement | null {
@@ -418,6 +428,7 @@ export class GazeTools {
       { label: this.reading ? "👓 Stop reading mode" : "👓 Reading mode · पढ़ें", on: this.reading, run: () => this.toggleReading() },
       { label: "🎯 Re-centre · ठीक करें", run: () => void this.recenter() },
     ];
+    if (this.host.browserBar) items.push({ label: "🗂 Tabs and window", run: () => this.host.browserBar!() });
     if (this.settings.attentionMap) {
       items.push({ label: this.mapShown ? "🔥 Hide attention map" : "🔥 Attention map", on: this.mapShown, run: () => this.toggleMap() });
       items.push({ label: "🗑 Delete map of this page", run: () => this.deleteMap() });

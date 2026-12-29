@@ -1,4 +1,5 @@
 import { median, ridgeFit, dot } from "../math/ridge";
+import type { ViewportPlace } from "./viewport-place";
 import { BASIC_FEATURES, featureVector, hasRichFeatures, type GazeFeatures } from "./features";
 
 export interface CalibrationSample {
@@ -23,7 +24,9 @@ export interface CalibrationModel {
   /** Constant shift from a quick re-centre, in CSS px */
   offset?: { x: number; y: number };
   /** Head pose seen during calibration, to judge confidence later */
-  pose: { yaw: [number, number]; pitch: [number, number]; scale: [number, number] };
+  pose: { yaw: [number, number]; pitch: [number, number]; scale: [number, number]; home?: { yaw: number; pitch: number } };
+  /** Where on the display the page was while calibrating (display units), and its zoom */
+  place?: ViewportPlace;
   /** Measured on held-out validation points (CSS px). Null until validated. */
   validation: CalibrationQuality | null;
   pointCount: number;
@@ -237,12 +240,27 @@ export function fitCalibration(samples: CalibrationSample[], screen: { width: nu
     wy,
     lambda,
     lambdaY,
-    pose: { yaw: range(yaws), pitch: range(pitches), scale: range(scales) },
+    pose: { yaw: range(yaws), pitch: range(pitches), scale: range(scales), home: homePose(samples) },
     validation: null,
     pointCount: targets.size,
     sampleCount: rows.length,
     closedAt: closedLevel(samples),
   };
+}
+
+/** How the head is held when simply looking at the screen; the head-movement step says nothing about that. */
+function homePose(samples: CalibrationSample[]) {
+  const still = samples.filter((s) => !s.headMove);
+  return { yaw: median(still.map((s) => s.features.yaw)), pitch: median(still.map((s) => s.features.pitch)) };
+}
+
+const AWAY = 0.35; // about 20 degrees
+
+/** The face is turned away from the screen. The gaze estimate is a guess then, however sure it looks. */
+export function facingAway(model: CalibrationModel, f: Pick<GazeFeatures, "yaw" | "pitch">) {
+  const { yaw, pitch, home } = model.pose;
+  const at = home ?? { yaw: (yaw[0] + yaw[1]) / 2, pitch: (pitch[0] + pitch[1]) / 2 };
+  return Math.abs(f.yaw - at.yaw) > AWAY || Math.abs(f.pitch - at.pitch) > AWAY;
 }
 
 /** Per-person closed-eye level: comfortably above this person's open-eye readings at every dot. */
@@ -289,7 +307,7 @@ export function recenter(model: CalibrationModel, samples: CalibrationSample[]):
     ...model,
     createdAt: Date.now(),
     offset: { x: (model.offset?.x ?? 0) + dx, y: (model.offset?.y ?? 0) + dy },
-    pose: { yaw: widen(model.pose.yaw, seen((f) => f.yaw)), pitch: widen(model.pose.pitch, seen((f) => f.pitch)), scale: widen(model.pose.scale, seen((f) => f.scale)) },
+    pose: { yaw: widen(model.pose.yaw, seen((f) => f.yaw)), pitch: widen(model.pose.pitch, seen((f) => f.pitch)), scale: widen(model.pose.scale, seen((f) => f.scale)), home: homePose(open) },
   };
 }
 
@@ -329,6 +347,7 @@ export function refitWithExtra(base: CalibrationSample[], extra: CalibrationSamp
   const model = fitCalibration([...base, ...recent], prev.screen, prev.lambda, prev.lambdaY);
   model.validation = prev.validation;
   model.offset = prev.offset;
-  model.pose = { yaw: widen(model.pose.yaw, prev.pose.yaw), pitch: widen(model.pose.pitch, prev.pose.pitch), scale: widen(model.pose.scale, prev.pose.scale) };
+  model.place = prev.place;
+  model.pose = { home: prev.pose.home ?? model.pose.home, yaw: widen(model.pose.yaw, prev.pose.yaw), pitch: widen(model.pose.pitch, prev.pose.pitch), scale: widen(model.pose.scale, prev.pose.scale) };
   return model;
 }

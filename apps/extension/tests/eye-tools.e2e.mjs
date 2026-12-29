@@ -1,6 +1,6 @@
 // End-to-end test of the eye tools in the built extension. Gaze points are made up and sent the way the
 // service worker sends them, so this checks what the tools do, not how accurate a camera is.
-// Usage: node tests/eye-tools.e2e.mjs [part 1|2|3]   (parts are independent and can run side by side)
+// Usage: node tests/eye-tools.e2e.mjs [part 1|2|3|4]   (parts are independent and can run side by side)
 import { createRequire } from "node:module";
 import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
@@ -36,7 +36,13 @@ big.onclick=()=>l('big');big.ondblclick=()=>l('dbl');bar.onclick=()=>l('bar');
 for(const a of document.querySelectorAll('a'))a.onclick=()=>l(a.id);
 f.onsubmit=(e)=>{e.preventDefault();l('submit:'+q.value)};
 dst.ondragover=(e)=>e.preventDefault();dst.ondrop=()=>l('drop');src.ondragstart=(e)=>e.dataTransfer.setData('text','x');</script>`;
-const server = http.createServer((_q, r) => r.writeHead(200, { "content-type": "text/html" }).end(PAGE));
+// Laid out like YouTube: a header and a row of filters that stay in place while the page moves under them.
+const HEADER = `<!doctype html><meta charset="utf-8"><title>y</title><style>body{margin:0;height:5000px;font:16px sans-serif}
+#mast{position:fixed;top:0;left:0;right:0;height:56px;background:#fff;z-index:9}#search{position:absolute;left:450px;top:8px;width:380px;height:40px}
+#chips{position:fixed;top:56px;left:0;right:0;height:56px;background:#eee;z-index:9}#chips button{position:absolute;left:400px;top:10px;width:120px;height:36px}
+p{position:absolute;top:1200px;left:300px}</style><div id="mast"><button id="search">Search</button></div><div id="chips"><button id="chip">Music</button></div><p>text</p>
+<script>window.log=[];search.onclick=()=>log.push('search');chip.onclick=()=>log.push('chip')</script>`;
+const server = http.createServer((q, r) => r.writeHead(200, { "content-type": "text/html" }).end(q.url === "/header" ? HEADER : PAGE));
 await new Promise((r) => server.listen(0, r));
 const URL_ = `http://localhost:${server.address().port}/`;
 
@@ -54,24 +60,26 @@ try {
   const page = await ctx.newPage();
   const cdp = await ctx.newCDPSession(page);
   let tools = {};
-  const open = async (t = {}) => {
+  let place;
+  const open = async (t = {}, path = "") => {
     tools = t;
-    await page.goto(URL_);
+    place = undefined;
+    await page.goto(URL_ + path);
     await page.bringToFront();
     await page.waitForTimeout(300);
     await look(640, 640, 100);
   };
   const look = async (x, y, ms, confidence = 1) =>
-    sw.evaluate(async ({ url, x, y, ms, confidence, tools }) => {
+    sw.evaluate(async ({ url, x, y, ms, confidence, tools, place }) => {
       const id = (await chrome.tabs.query({})).find((t) => t.url === url || t.url?.startsWith(url))?.id;
-      const base = { edgeScroll: true, chooser: true, clickMenu: false, autoKeyboard: true, dock: true, pauseOnLookAway: false, attentionMap: false };
+      const base = { edgeScroll: true, chooser: true, clickMenu: false, autoKeyboard: true, dock: true, lookAwayPause: false, attentionMap: false };
       const settings = { dwellMs: 500, snapRadius: 60, responsiveness: 0.45, blinkClick: true, restCorner: true, cursorSize: 36, blocklist: [], disabledSites: [], gestureActions: {}, tools: { ...base, ...tools } };
       const end = Date.now() + ms;
       while (Date.now() < end) {
-        await chrome.tabs.sendMessage(id, { type: "content:gaze", x, y, confidence, screenW: 1280, screenH: 800, settings }).catch(() => {});
+        await chrome.tabs.sendMessage(id, { type: "content:gaze", x, y, confidence, screenW: 1280, screenH: 800, place, zoom: 1, settings }).catch(() => {});
         await new Promise((r) => setTimeout(r, 33));
       }
-    }, { url: URL_, x, y, ms, confidence, tools });
+    }, { url: URL_, x, y, ms, confidence, tools, place });
   // The tools live in a closed shadow root; the debugger protocol can still see where the buttons are.
   const buttons = async () => {
     const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
@@ -127,6 +135,38 @@ try {
     check("the chosen link is the one clicked", JSON.stringify(await log()) === '["a2"]');
     await look(610, 460, 800);
     check("big buttons are clicked directly", (await log()).includes("big") && (await panel()) === null);
+  });
+
+  await part(4, async () => {
+    const top = () => page.evaluate(() => Math.round(scrollY));
+    const from = async (y) => {
+      await look(900, 450, 400); // first stop any scrolling
+      await page.evaluate((v) => scrollTo({ top: v, behavior: "instant" }), y);
+      await look(900, 450, 300);
+    };
+    await open({}, "header");
+    for (const [name, x, y] of [["just under the header", 900, 170], ["at the header itself", 900, 30], ["at the very top edge", 900, 0], ["at the edge above a header button", 640, 0], ["at the row of filters", 900, 84]]) {
+      await from(2000);
+      await look(x, y, 2500);
+      const now = await top();
+      check(`page with a fixed header scrolls up when looking ${name}`, now < 1850, now);
+    }
+    await from(2000);
+    await page.evaluate(() => log.splice(0));
+    await look(640, 28, 1000);
+    check("header buttons are still clicked, without scrolling", (await log()).includes("search") && (await top()) === 2000, await top());
+    await from(2000);
+    await look(900, 780, 2000);
+    check("and it still scrolls down", (await top()) > 2100, await top());
+    await from(120);
+    await look(900, 0, 5000);
+    check("at the top of the page the same look opens the browser bar", (await top()) === 0 && (await page.evaluate(() => 1)) === 1, await top());
+    // --- full screen / other window position: the page is 100 px higher on the display than when calibrating ---
+    await open();
+    const o = await page.evaluate(() => ({ left: screenX, top: screenY + Math.max(0, outerHeight - innerHeight) }));
+    place = { left: o.left, top: o.top + 100, zoom: 1 };
+    await look(610, 360, 900);
+    check("the pointer follows the display, not the page, after the window changes", (await log()).includes("big"));
   });
 
   await part(2, async () => {
@@ -224,7 +264,7 @@ try {
     await page.waitForTimeout(500);
     check("translating never leaves the device without asking", ["translate-ask", "translation"].includes(await panel()) && ctx.pages().length === n, await panel());
     // --- video ---
-    await open({ pauseOnLookAway: true });
+    await open({ lookAwayPause: true });
     await page.evaluate(async () => {
       const c = Object.assign(document.createElement("canvas"), { width: 320, height: 240 });
       const g = c.getContext("2d");
@@ -241,6 +281,11 @@ try {
     await page.waitForTimeout(2700);
     const away = await paused();
     await look(1000, 450, 1100);
+    const again = await paused();
+    await look(1000, 450, 1900, 0); // face turned: the camera still sees it, the engine reports no confidence
+    const turned = await paused();
+    await look(1000, 450, 1100);
+    check("turning the face away pauses the video too", !again && turned && !(await paused()), [again, turned, await paused()]);
     check("video pauses when looking away and continues after", !before && away && !(await paused()), [before, away, await paused()]);
     // --- attention map ---
     await open({ attentionMap: true });

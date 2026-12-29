@@ -11,7 +11,7 @@ export interface GazeToolSettings {
   /** Look at the right edge to open the tools */
   dock: boolean;
   /** Pause the video when the person looks away, continue when they look back */
-  pauseOnLookAway: boolean;
+  lookAwayPause: boolean;
   /** Remember, on this device only, where on a page the person looked */
   attentionMap: boolean;
 }
@@ -22,7 +22,7 @@ export const defaultGazeToolSettings: GazeToolSettings = {
   clickMenu: false,
   autoKeyboard: true,
   dock: true,
-  pauseOnLookAway: false,
+  lookAwayPause: true,
   attentionMap: false,
 };
 
@@ -32,7 +32,7 @@ export const GAZE_TOOL_LABELS: Record<keyof GazeToolSettings, { label: string; h
   autoKeyboard: { label: "Keyboard for text boxes", hint: "Selecting a text box opens the eye keyboard. Never on password or card fields." },
   dock: { label: "Eye tools on the right edge", hint: "Look at the middle of the right edge to open the tools." },
   clickMenu: { label: "Always show the click menu", hint: "Choose between click, double-click, right-click, new tab and drag every time." },
-  pauseOnLookAway: { label: "Pause video when I look away", hint: "The video continues when you look back." },
+  lookAwayPause: { label: "Pause video when I look away", hint: "Turn your face away or leave: the video stops, and continues when you look back." },
   attentionMap: { label: "Attention map", hint: "Remembers where you looked on each page. Stays on this device; you can delete it any time." },
 };
 

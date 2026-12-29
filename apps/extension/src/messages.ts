@@ -1,4 +1,4 @@
-import type { CalibrationModel } from "@frha/engines/eye-tracking";
+import type { CalibrationModel, ViewportPlace } from "@frha/engines/eye-tracking";
 import { defaultGazeToolSettings, type AttentionData, type GazeToolSettings } from "@frha/engines/gaze-tools";
 
 export interface ExtSettings {
@@ -85,6 +85,8 @@ export interface ExtStatus {
   error?: string;
   calibrated: boolean;
   quality?: string;
+  /** Calibrated with an older version that didn't record enough for today's accuracy */
+  outdated?: boolean;
   facePresent: boolean;
   fps?: number;
   /** last startup step reached (for diagnostics) */
@@ -100,16 +102,18 @@ export type Msg =
   | { type: "offscreen:ready" }
   | { type: "offscreen:settings"; settings: ExtSettings }
   | { type: "offscreen:status"; status: Partial<ExtStatus> }
-  | { type: "offscreen:gaze"; x: number; y: number; confidence: number; screenW: number; screenH: number }
+  | { type: "offscreen:gaze"; x: number; y: number; confidence: number; screenW: number; screenH: number; place?: ViewportPlace }
   | { type: "offscreen:gesture"; source: "blink" | "head"; gesture: string }
-  | { type: "content:gaze"; x: number; y: number; confidence: number; screenW: number; screenH: number; settings: ExtSettings }
+  | { type: "content:gaze"; x: number; y: number; confidence: number; screenW: number; screenH: number; place?: ViewportPlace; zoom?: number; settings: ExtSettings }
   | { type: "content:gesture"; source: "blink" | "head"; gesture: string }
   | { type: "content:browser"; action: BrowserAction }
   | { type: "content:hide" }
   | { type: "content:open-tab"; url: string }
   | { type: "content:speak"; text: string }
-  /** Asks the offscreen document to measure where the person is looking (they look at the window's centre) */
-  | { type: "content:recenter" }
+  /** Asks the offscreen document to measure while the person looks at this point (in the calibrated window's coordinates) */
+  | { type: "content:recenter"; at?: { x: number; y: number } }
+  /** A click was confirmed this far from the measured gaze (in the calibrated window's coordinates) */
+  | { type: "content:confirmed"; dx: number; dy: number }
   | { type: "content:start-recenter" }
   | { type: "calibration:update"; model: CalibrationModel }
   | { type: "calibration:saved" };

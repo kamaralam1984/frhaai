@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { AttentionMap, EdgeScroller, LookAway, pieceAt, suggestCommon, translationTarget } from "../src/gaze-tools";
 
-const hold = (s: EdgeScroller, y: number, from: number, ms: number, ok = true, inset = 0) => {
+const hold = (s: EdgeScroller, y: number, from: number, ms: number, ok = true, bars = { top: 0, bottom: 0 }) => {
   let v = 0;
-  for (let t = from; t <= from + ms; t += 33) v = s.speed(y, 800, t, () => ok, inset);
+  for (let t = from; t <= from + ms; t += 33) v = s.speed(y, 800, t, () => ok, bars);
   return v;
 };
 
@@ -15,10 +15,15 @@ describe("EdgeScroller", () => {
     expect(far).toBeGreaterThan(near * 2);
     expect(hold(new EdgeScroller(), 20, 0, 3000)).toBeLessThan(0);
   });
-  it("rests in the middle, at the end of the page and in the reserved strip", () => {
+  it("starts below a header that stays in place, and still works at the very top", () => {
+    const bars = { top: 112, bottom: 0 };
+    expect(hold(new EdgeScroller(), 170, 0, 3000)).toBe(0);
+    expect(hold(new EdgeScroller(), 170, 0, 3000, true, bars)).toBeLessThan(0);
+    expect(hold(new EdgeScroller(), 0, 0, 3000, true, bars)).toBeLessThan(-200);
+  });
+  it("rests in the middle and at the end of the page", () => {
     expect(hold(new EdgeScroller(), 400, 0, 3000)).toBe(0);
     expect(hold(new EdgeScroller(), 780, 0, 3000, false)).toBe(0);
-    expect(hold(new EdgeScroller(), 10, 0, 3000, true, 20)).toBe(0);
   });
 });
 

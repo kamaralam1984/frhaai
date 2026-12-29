@@ -1,6 +1,7 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
 import { DwellSelector, GlidePointer, TargetIndex, activate, findSnapTarget, isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
-import { GazeTools, defaultGazeToolSettings, isToolAction } from "@frha/engines/gaze-tools";
+import { movePlace, viewportPlace, type ViewportPlace } from "@frha/engines/eye-tracking";
+import { GazeTools, defaultGazeToolSettings, isToolAction, scrollTarget } from "@frha/engines/gaze-tools";
 import { BROWSER_ACTIONS, BROWSER_ACTION_LABELS, getSettings, isBlocked, isBrowserAction, isRestricted, loadAttention, saveAttention, type BrowserAction, type ExtSettings, type Msg } from "../src/messages";
 
 /**
@@ -28,6 +29,8 @@ export default defineContentScript({
     let raf = 0;
     let tools: GazeTools | null = null;
     let live: ExtSettings | null = null;
+    /** The calibrated window and this one, when the calibration recorded it */
+    let places: { from: ViewportPlace; to: ViewportPlace } | null = null;
     let highlighted: HTMLElement | null = null;
     let paused = false;
     let cornerSince: number | null = null;
@@ -92,12 +95,13 @@ export default defineContentScript({
           select,
           openTab: (url) => void send({ type: "content:open-tab", url }).catch(() => {}),
           speak: (text) => void send({ type: "content:speak", text }).catch(() => {}),
-          recenter: async () => ((await send({ type: "content:recenter" })) as { message: string } | undefined)?.message ?? "Start eye control first.",
+          recenter: async () => ((await send({ type: "content:recenter", at: places ? movePlace({ x: innerWidth / 2, y: innerHeight / 2 }, places.to, places.from) : undefined })) as { message: string } | undefined)?.message ?? "Start eye control first.",
           toast,
+          browserBar: () => showBar(performance.now(), 1500), // time for the eyes to travel up from the tools
           loadAttention,
           saveAttention: (page, data) => void saveAttention(page, data).catch(() => {}),
         },
-        { zIndex: 2147483645, dwellMs: () => live?.dwellMs ?? 1000, snapRadius: () => live?.snapRadius ?? 80, topInset: () => Math.max(16, innerHeight * 0.025) },
+        { zIndex: 2147483645, dwellMs: () => live?.dwellMs ?? 1000, snapRadius: () => live?.snapRadius ?? 80 },
       );
     }
 
@@ -216,12 +220,25 @@ export default defineContentScript({
       if (y <= Math.max(16, innerHeight * 0.025) && x > 100) {
         barEdgeSince ??= now;
         if (now - barEdgeSince > 600) {
-          bar.hidden = false;
-          barLastUsed = now;
-          barEdgeSince = null;
-          dwell.reset();
+          showBar(now);
         }
       } else barEdgeSince = null;
+    }
+
+    function showBar(now: number, grace = 0) {
+      if (!bar) return;
+      bar.hidden = false;
+      barLastUsed = now + grace;
+      barEdgeSince = null;
+      dwell.reset();
+    }
+
+    /** Small controls show where the person really looked. */
+    function learn(el: HTMLElement, x: number, y: number) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 160 || r.height > 120) return;
+      const k = places ? places.to.zoom / places.from.zoom : 1;
+      void chrome.runtime.sendMessage({ type: "content:confirmed", dx: (r.left + r.width / 2 - x) * k, dy: (r.top + r.height / 2 - y) * k } satisfies Msg).catch(() => {});
     }
 
     function onGaze(m: Extract<Msg, { type: "content:gaze" }>) {
@@ -231,8 +248,10 @@ export default defineContentScript({
       ensureUi(s.cursorSize);
       tools!.settings = { ...defaultGazeToolSettings, ...s.tools };
       dwell.opts.dwellMs = s.dwellMs;
-      const x = (m.x * innerWidth) / m.screenW;
-      const y = (m.y * innerHeight) / m.screenH;
+      places = m.place ? { from: m.place, to: viewportPlace(m.zoom ?? 1) } : null;
+      const at = places ? movePlace(m, places.from, places.to) : { x: (m.x * innerWidth) / m.screenW, y: (m.y * innerHeight) / m.screenH };
+      const x = Math.min(Math.max(at.x, 0), innerWidth);
+      const y = Math.min(Math.max(at.y, 0), innerHeight);
       const now = performance.now();
       const low = m.confidence < 0.35;
 
@@ -255,7 +274,9 @@ export default defineContentScript({
 
       let tx = x, ty = y;
       const asking = !!confirmBox && !confirmBox.hidden;
-      if (!low || paused) updateBar(x, y, now, !paused && !asking && !tools!.busy && !tools!.reading);
+      // The top edge scrolls up first; once the page is at its top, it opens the browser bar.
+      const canGoUp = tools!.settings.edgeScroll && !!scrollTarget(Math.min(Math.max(x, 1), innerWidth - 2), innerHeight / 2, -1);
+      if (!low || paused) updateBar(x, y, now, !paused && !asking && !tools!.busy && !tools!.reading && !(canGoUp && bar?.hidden));
       const free = !paused && !asking && !(bar && !bar.hidden);
       if (paused && tools!.busy) tools!.cancel();
       const used = free ? tools!.update(x, y, low, now) : null;
@@ -280,7 +301,10 @@ export default defineContentScript({
         setHighlight(snap?.el ?? null);
         const st = dwell.update(snap?.el ?? null, now);
         if (ring) ring.style.strokeDashoffset = String(C * (1 - st.progress));
-        if (st.selected && !tools!.intercept(st.selected, x, y, now)) select(st.selected);
+        if (st.selected && !tools!.intercept(st.selected, x, y, now)) {
+          learn(st.selected, x, y);
+          select(st.selected);
+        }
       } else {
         setHot(null);
         setHighlight(null);

@@ -39,7 +39,7 @@ export class LookAway {
 
   constructor(
     private find: () => HTMLVideoElement | null = playingVideo,
-    private awayMs = 2000,
+    private awayMs = 1200,
   ) {}
 
   /** Call for every gaze sample that is on the screen. */
