@@ -2,7 +2,17 @@
 
 All notable changes. Dates are YYYY-MM-DD.
 
-## [Unreleased]
+## [1.8.0-beta] — 2026-12-29 — Aim with the eyes, click with two blinks
+### Changed (website, desktop app and extension 0.9.0)
+- **Nothing is clicked by just looking any more.** Look at something, then close both eyes twice. "Also click by just looking" brings the old way back. Saved settings move over, unless the double blink already had another job.
+- **The click lands on what was aimed at before the blink**, even when closing the eyes throws the pointer off.
+- **A calmer pointer:** it comes to a standstill while the eyes rest (60% less movement in simulation; a jump across 400 px takes about 0.06 s longer) and no longer hops to a neighbouring button in passing.
+- Small links and text boxes also open the big choices and the keyboard when chosen with a blink.
+
+### Added
+- **External (USB) cameras in the extension:** choose one on the calibration page, with a live picture. The calibration remembers its camera; if it is unplugged, the extension says so instead of using another one.
+- The website reminds you to calibrate again after switching cameras.
+
 ### Fixed (extension 0.8.1)
 - Chrome showed a red "Errors" button although nothing was wrong: it lists every usage-statistics request that the extension blocks. Those requests are now dropped before they are made.
 

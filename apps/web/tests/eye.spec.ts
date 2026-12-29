@@ -126,15 +126,15 @@ test("re-centre shifts the saved calibration to where the person is looking", as
 });
 
 /** Someone looking steadily at one point (share of the window), whatever the camera shows. */
-async function lookingAt(fx: number, fy: number, tools: Record<string, boolean> = {}, more: Record<string, unknown> = {}) {
+async function lookingAt(fx: number, fy: number, tools: Record<string, boolean> = {}, more: Record<string, unknown> = {}, settings: Record<string, unknown> = {}) {
   const { browser, page } = await open("/control-studio");
-  await page.evaluate(([fx, fy, tools, more]) => {
+  await page.evaluate(([fx, fy, tools, more, settings]) => {
     const zero = Array(11).fill(0);
     const [width, height] = [innerWidth, innerHeight];
     const model = { version: 1, createdAt: Date.now(), screen: { width, height, dpr: 1 }, mean: zero, std: Array(11).fill(1), wx: [width * fx, ...zero], wy: [height * fy, ...zero], lambda: 1, pose: { yaw: [-3, 3], pitch: [-3, 3], scale: [0, 1] }, validation: null, pointCount: 9, sampleCount: 200, ...more };
     localStorage.setItem(`frha-calibration-${width}x${height}`, JSON.stringify(model));
-    localStorage.setItem("frha-eye-settings", JSON.stringify({ tools }));
-  }, [fx, fy, tools, more] as const);
+    localStorage.setItem("frha-eye-settings", JSON.stringify({ tools, ...settings }));
+  }, [fx, fy, tools, more, settings] as const);
   await page.reload();
   await page.getByRole("button", { name: /Start camera/ }).first().click();
   const on = page.getByRole("button", { name: "Turn on eye control" });
@@ -153,6 +153,23 @@ test("looking at the right edge opens the eye tools, unless switched off", async
   await expect(b.page.locator("[data-frha-tools]")).toHaveCount(1);
   await expect(b.page.locator("[data-frha-tools][data-panel]")).toHaveCount(0);
   await b.browser.close();
+});
+
+test("looking at a button clicks it only when clicking by looking is switched on", async () => {
+  test.setTimeout(150_000);
+  for (const dwellClick of [false, true]) {
+    const { browser, page } = await lookingAt(0.5, 0.5, {}, {}, { dwellClick });
+    await page.evaluate(() => {
+      const b = Object.assign(document.createElement("button"), { id: "aim", textContent: "0" });
+      b.style.cssText = "position:fixed;left:calc(50% - 100px);top:calc(50% - 50px);width:200px;height:100px;z-index:80";
+      b.onclick = () => (b.textContent = String(Number(b.textContent) + 1));
+      document.body.append(b);
+    });
+    await expect(page.locator("#aim[data-gaze-hover]")).toHaveCount(1, { timeout: 15_000 });
+    await page.waitForTimeout(4000);
+    await expect(page.locator("#aim")).toHaveText(dwellClick ? "1" : "0");
+    await browser.close();
+  }
 });
 
 test("looking near the bottom scrolls the page and turning eye control off removes the tools", async () => {

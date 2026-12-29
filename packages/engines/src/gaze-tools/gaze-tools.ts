@@ -1,4 +1,4 @@
-import { DwellSelector, TargetIndex, findSnapTarget, magnetPoint } from "../actions/gaze-pointer";
+import { AimMemory, DwellSelector, TargetIndex, findSnapTarget, magnetPoint } from "../actions/gaze-pointer";
 import { AttentionMap, LookAway, type AttentionData } from "./attention";
 import { KEY_LAYOUTS, KEY_LAYOUT_LABELS, type KeyLayout } from "./keyboard-layouts";
 import { backspace, doubleClick, drag, fieldText, isTextField, pressEnter, rightClick, typeText } from "./page-input";
@@ -27,6 +27,8 @@ export interface GazeToolsHost {
 export interface GazeToolsOptions {
   zIndex: number;
   dwellMs: () => number;
+  /** false: looking at a button never presses it, only click() does */
+  dwellClick?: () => boolean;
   snapRadius: () => number;
 }
 
@@ -89,6 +91,7 @@ export class GazeTools {
   private kind = "";
   private actions = new Map<HTMLElement, Btn>();
   private hot: HTMLElement | null = null;
+  private aim = new AimMemory<HTMLElement>();
   private dwell = new DwellSelector({ dwellMs: 1000, requireLeave: true, cooldownMs: 450, graceMs: 250 });
   /** Panels that close by themselves when the eyes leave */
   private closesOnLeave = false;
@@ -222,7 +225,7 @@ export class GazeTools {
     if (whole) target?.scrollBy({ top: whole, behavior: "instant" });
   }
 
-  /** Dwell finished on a page element. True when the tools handle it instead of a plain click. */
+  /** An element on the page was chosen (dwell or blink). True when the tools handle it instead of a plain click. */
   intercept(el: HTMLElement, x: number, y: number, now: number): boolean {
     if (this.settings.clickMenu) {
       this.openMenu(el, x, y);
@@ -242,10 +245,16 @@ export class GazeTools {
     if (!this.keyboardFor(el)) this.host.select(el);
   }
 
-  /** A deliberate blink (or "click" by voice) while a panel is open presses the button being looked at. */
-  click(): boolean {
-    if (this.hot) this.fire(this.hot);
-    return this.busy;
+  /**
+   * A deliberate blink (or "click" by voice) while a panel is open presses the button being looked at.
+   * For a blink, pass when it began. True when the tools took the click.
+   */
+  click(blinkStart?: number): boolean {
+    const was = this.busy;
+    const on = blinkStart === undefined ? this.hot : this.aim.before(blinkStart)?.on;
+    this.aim.clear();
+    if (on) this.fire(on);
+    return was || this.busy;
   }
 
   run(action: ToolAction) {
@@ -356,6 +365,7 @@ export class GazeTools {
     this.closesOnLeave = !!opts.closesOnLeave;
     this.lastOver = performance.now();
     this.dwell.reset();
+    this.aim.clear();
   }
 
   private closePanel() {
@@ -404,7 +414,9 @@ export class GazeTools {
     if (hit && hit.textContent !== this.lastKey) this.lastKey = "";
     this.dwell.opts.requireLeave = !keys; // double letters
     const st = this.dwell.update(hit, now);
+    this.aim.note(hit, x, y, now);
     const at = hit ? magnetPoint(x, y, hit.getBoundingClientRect(), 40) : { x, y };
+    if (this.opts.dwellClick?.() === false) return { ...at, progress: 0 };
     if (st.selected) this.fire(st.selected);
     return { ...at, progress: st.progress };
   }

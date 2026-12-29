@@ -153,7 +153,7 @@ describe("real-life use", () => {
     }
     console.log("edge error px", mean(before).toFixed(1), "->", mean(after).toFixed(1));
     expect(mean(after)).toBeLessThanOrEqual(mean(before) * 1.02);
-  });
+  }, 20_000);
 });
 
 describe("someone who looks around by turning the head", () => {

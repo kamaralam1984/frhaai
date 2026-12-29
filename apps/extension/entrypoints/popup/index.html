@@ -11,12 +11,14 @@
       </div>
       <button id="recenter" hidden>Re-centre pointer (2 seconds)</button>
       <button id="calibrate">Calibrate</button>
+      <button id="camera">📷 Use another camera (USB)</button>
       <div class="card stack">
         <label><input type="checkbox" id="site" /> <span>Active on <b id="host">this site</b></span></label>
         <label><input type="checkbox" id="owner" /> <span>🔒 Only my face can control<span id="ownerhint" class="muted" style="display:block;font-size:12px"></span></span></label>
-        <label><input type="checkbox" id="blink" /> Long blink clicks</label>
+        <label><input type="checkbox" id="blink" /> <span>Close both eyes twice to click<span class="muted" style="display:block;font-size:12px">किसी बटन को देखें, फिर दोनों आँखें दो बार बंद करें</span></span></label>
+        <label><input type="checkbox" id="dwellclick" /> Also click by just looking</label>
         <label><input type="checkbox" id="rest" /> Rest corner (top-left)</label>
-        <div><div class="row"><span>Dwell time</span><span id="dwellv" class="muted"></span></div><input type="range" id="dwell" min="500" max="2500" step="100" aria-label="Dwell time" /></div>
+        <div id="dwellrow"><div class="row"><span>Look this long to click</span><span id="dwellv" class="muted"></span></div><input type="range" id="dwell" min="500" max="2500" step="100" aria-label="Dwell time" /></div>
         <div><div class="row"><span>Snap to buttons</span><span id="snapv" class="muted"></span></div><input type="range" id="snap" min="0" max="200" step="10" aria-label="Snap radius" /></div>
       </div>
       <p class="muted" style="margin:0;font-size:12px">Emergency stop: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>. Video stays on this device.</p>

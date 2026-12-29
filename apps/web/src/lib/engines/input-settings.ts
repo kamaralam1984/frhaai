@@ -1,4 +1,4 @@
-import { defaultBlinkConfig, defaultBlinkMapping, type BlinkConfig, type BlinkGesture, type BlinkAction } from "@frha/engines/blink";
+import { defaultBlinkConfig, defaultBlinkMapping, moveClickToDoubleBlink, type BlinkConfig, type BlinkGesture, type BlinkAction } from "@frha/engines/blink";
 import { defaultFaceGestureConfig, defaultFaceMapping, type FaceGestureConfig, type FaceMapping } from "@frha/engines/face-movement";
 import { defaultHandGestureConfig, defaultHandMapping, type HandGestureConfig, type HandMapping } from "@frha/engines/hand-gesture";
 import type { VoiceLang } from "@frha/engines/voice";
@@ -17,6 +17,8 @@ export interface InputSettings {
   restCorner: boolean;
   /** Remind to rest the eyes every N minutes of eye control (0 = off) */
   fatigueMinutes: number;
+  /** 2: closing both eyes twice is the click */
+  version: number;
 }
 
 export const defaultInputSettings: InputSettings = {
@@ -26,6 +28,7 @@ export const defaultInputSettings: InputSettings = {
   voice: { enabled: false, lang: "hi-IN", engine: "web-speech", threshold: 0.75 },
   restCorner: true,
   fatigueMinutes: 20,
+  version: 2,
 };
 
 const KEY = "frha-inputs";
@@ -36,8 +39,14 @@ export function loadInputSettings(): InputSettings {
     if (!raw) return defaultInputSettings;
     const p = JSON.parse(raw) as Partial<InputSettings>;
     const d = defaultInputSettings;
+    const blinks = { ...d.blink.mapping, ...p.blink?.mapping };
+    if (!p.version && p.blink?.mapping) {
+      const { long, double } = moveClickToDoubleBlink(p.blink.mapping["long-blink"], p.blink.mapping["double-blink"]);
+      blinks["long-blink"] = long ?? "none";
+      blinks["double-blink"] = double ?? "click";
+    }
     return {
-      blink: { ...d.blink, ...p.blink, config: { ...d.blink.config, ...p.blink?.config }, mapping: { ...d.blink.mapping, ...p.blink?.mapping } },
+      blink: { ...d.blink, ...p.blink, config: { ...d.blink.config, ...p.blink?.config }, mapping: blinks },
       face: {
         ...d.face,
         ...p.face,
@@ -53,6 +62,7 @@ export function loadInputSettings(): InputSettings {
       voice: { ...d.voice, ...p.voice },
       restCorner: p.restCorner ?? d.restCorner,
       fatigueMinutes: p.fatigueMinutes ?? d.fatigueMinutes,
+      version: 2,
     };
   } catch {
     return defaultInputSettings;

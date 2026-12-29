@@ -22,7 +22,7 @@ export interface BlinkConfig {
   longBlinkMs: number;
   /** Closures longer than this become "very-long-closure" (e.g. emergency gesture, rest). */
   veryLongMs: number;
-  /** Two natural blinks within this window = double blink. */
+  /** Two natural blinks within this window = double blink. A slow second closure gets extra time. */
   doubleWindowMs: number;
   /** One eye closed, the other clearly open, for at least this long = wink. */
   winkMs: number;
@@ -36,7 +36,7 @@ export const defaultBlinkConfig: BlinkConfig = {
   minBlinkMs: 50,
   longBlinkMs: 700,
   veryLongMs: 2500,
-  doubleWindowMs: 550,
+  doubleWindowMs: 600,
   winkMs: 300,
   cooldownMs: 900,
 };
@@ -58,6 +58,8 @@ export interface BlinkEmit {
   durationMs: number;
   /** 0..1 how clearly the pattern matched */
   confidence: number;
+  /** When the eyes first closed for this gesture (for a double blink: the first of the two) */
+  startedAt?: number;
 }
 
 type EyeState = { closed: boolean; since: number };
@@ -122,6 +124,7 @@ export class BlinkDetector {
   private wink: { eye: "left" | "right"; since: number; fired: boolean } | null = null;
   private lastBoth = -Infinity;
   private lastNatural = -Infinity;
+  private lastNaturalStart = 0;
   private lastAction = -Infinity;
   private naturalTimes: number[] = [];
   private lastT = -Infinity;
@@ -237,7 +240,7 @@ export class BlinkDetector {
       const d = s.t - this.bothSince;
       if (!this.longFired && d >= this.cfg.longBlinkMs) {
         this.longFired = true;
-        this.act(out, { gesture: "long-blink", t: s.t, durationMs: d, confidence: 1 });
+        this.act(out, { gesture: "long-blink", t: s.t, durationMs: d, confidence: 1, startedAt: this.bothSince });
       }
       if (!this.veryLongFired && d >= this.cfg.veryLongMs) {
         this.veryLongFired = true;
@@ -246,16 +249,18 @@ export class BlinkDetector {
       }
     }
     if (!both && prevBoth && this.bothSince !== null) {
-      const d = openedAt - this.bothSince;
+      const began = this.bothSince;
+      const d = openedAt - began;
       this.bothSince = null;
       if (d >= this.cfg.minBlinkMs && d < this.cfg.longBlinkMs) {
         this.naturalTimes.push(s.t);
         out.push({ gesture: "natural-blink", t: s.t, durationMs: d, confidence: 1 });
-        if (s.t - this.lastNatural <= this.cfg.doubleWindowMs) {
+        if (s.t - this.lastNatural - Math.max(0, d - 150) <= this.cfg.doubleWindowMs) {
           this.lastNatural = -Infinity;
-          this.act(out, { gesture: "double-blink", t: s.t, durationMs: d, confidence: 0.9 });
+          this.act(out, { gesture: "double-blink", t: s.t, durationMs: d, confidence: 0.9, startedAt: this.lastNaturalStart });
         } else {
           this.lastNatural = s.t;
+          this.lastNaturalStart = began;
         }
       }
     }

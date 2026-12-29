@@ -144,7 +144,7 @@ export function BlinkTest() {
         </ul>
         <h3 className="mt-6 text-sm font-semibold text-fg">Recent</h3>
         <ol className="mt-2 grid gap-1 text-sm" aria-live="polite">
-          {log.length === 0 && <li className="text-muted">Nothing yet. Try a long blink (close both eyes for about a second).</li>}
+          {log.length === 0 && <li className="text-muted">Nothing yet. Try closing both eyes twice.</li>}
           {log.map((g) => (
             <li key={g.id} className="flex justify-between gap-3">
               <span className={g.gesture === "natural-blink" ? "text-muted" : "font-medium text-fg"}>{gestureLabel[g.gesture]}</span>
@@ -215,7 +215,7 @@ export function BlinkTest() {
           </div>
         </div>
         <p className="mt-5 text-xs text-muted">
-          Tip: with eye control on, a long blink clicks the button under the gaze pointer, so you don&apos;t have to wait for the dwell timer.
+          Tip: with eye control on, look at a button and close both eyes twice to click it.
         </p>
       </section>
     </div>

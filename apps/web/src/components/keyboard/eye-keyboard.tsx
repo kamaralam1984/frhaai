@@ -163,7 +163,7 @@ export function EyeKeyboard() {
           <input type="range" min={600} max={3000} step={100} value={scanMs} onChange={(e) => setScanMs(Number(e.target.value))} className="accent-[var(--accent)]" aria-label="Scanning speed" />
           <span className="tabular-nums">{(scanMs / 1000).toFixed(1)} s</span>
         </label>
-        <p className="text-muted">Select with Space/Enter, a switch, a long blink or by saying “click”.</p>
+        <p className="text-muted">Select with Space/Enter, a switch, a double blink or by saying “click”.</p>
       </div>
     </div>
   );

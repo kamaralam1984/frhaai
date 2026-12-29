@@ -141,7 +141,7 @@ function MockScreen({ scene, playKey, reduce }: { scene: SceneId; playKey: numbe
           transition={reduce ? { duration: 0 } : { duration: DURATION / 1000, times: [0, 0.64, 0.7, 0.94, 1] }}
         >
           {scene === "eye" && (<><Volume2 aria-hidden className="size-4" /> Speaking: “Pani chahiye”</>)}
-          {scene === "blink" && (<><Check aria-hidden className="size-4" /> Selected with a long blink: Dawai</>)}
+          {scene === "blink" && (<><Check aria-hidden className="size-4" /> Selected with a double blink: Dawai</>)}
           {scene === "face" && (<><ScanFace aria-hidden className="size-4" /> Head nod: scrolled down</>)}
           {scene === "hand" && (<><Check aria-hidden className="size-4" /> Thumbs-up: Help request confirmed</>)}
           {scene === "voice" && (<><Mic aria-hidden className="size-4" /> “Neeche scroll karo”: scrolled down</>)}
@@ -154,7 +154,7 @@ function MockScreen({ scene, playKey, reduce }: { scene: SceneId; playKey: numbe
 export function DemoScenes({ photos }: { photos: Record<SceneId, StaticImageData> }) {
   const scenes: Scene[] = [
     { id: "eye", tab: "Look", icon: Eye, photo: photos.eye, photoAlt: "Close-up of a human eye", caption: "Look at a tile. Hold your gaze and it selects, then speaks aloud." },
-    { id: "blink", tab: "Blink", icon: Eye, photo: photos.blink, photoAlt: "A woman with her eyes gently closed", caption: "A deliberate long blink clicks. Normal blinks are ignored." },
+    { id: "blink", tab: "Blink", icon: Eye, photo: photos.blink, photoAlt: "A woman with her eyes gently closed", caption: "Closing both eyes twice clicks. Normal blinks are ignored." },
     { id: "face", tab: "Nod", icon: ScanFace, photo: photos.face, photoAlt: "A man turning his head to the side", photoPos: "object-[center_30%]", caption: "Nod or turn your head to scroll and go back." },
     { id: "hand", tab: "Gesture", icon: Hand, photo: photos.hand, photoAlt: "A smiling man giving two thumbs up", caption: "Thumbs-up confirms. Open palm, fist and swipes work too." },
     { id: "voice", tab: "Speak", icon: Mic, photo: photos.voice, photoAlt: "A smiling woman talking while sitting at a laptop", caption: "Say it in Hindi or English: “neeche scroll karo”." },

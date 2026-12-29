@@ -60,6 +60,7 @@ try {
     const [width, height] = [innerWidth, innerHeight];
     const model = { version: 1, createdAt: 1, screen: { width, height, dpr: 1 }, mean: zero, std: Array(11).fill(1), wx: [width / 2, ...zero], wy: [height / 2, ...zero], lambda: 1, pose: { yaw: [-3, 3], pitch: [-3, 3], scale: [0, 1] }, validation: null, pointCount: 9, sampleCount: 200 };
     localStorage.setItem(`frha-calibration-${width}x${height}`, JSON.stringify(model));
+    localStorage.setItem("frha-eye-settings", JSON.stringify({ dwellClick: true }));
   });
   await win.reload();
   await win.getByRole("button", { name: /Start camera/ }).first().click();

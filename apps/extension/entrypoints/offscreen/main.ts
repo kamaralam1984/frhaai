@@ -39,7 +39,16 @@ async function start(msg: Extract<Msg, { type: "offscreen:start" }>) {
       });
       await camera.init({ width: 1280, height: 720, frameRate: 30 });
     }
+    if (msg.camera && camera.getActiveDeviceId() !== msg.camera.id) {
+      await camera.stop();
+      camera.updateConfig({ deviceId: msg.camera.id });
+    }
     await camera.start();
+    // Without the chosen camera the browser gives another one, and the pointer would be wrong everywhere.
+    if (msg.camera && camera.getActiveDeviceId() !== msg.camera.id) {
+      await camera.stop();
+      throw new Error(`The camera you calibrated with (${msg.camera.label}) isn't connected. Connect it, or calibrate again with another camera.`);
+    }
     stage("video");
     video.srcObject = camera.getStream();
     // play() may never resolve in a document that isn't rendered; wait for frame data instead.
@@ -84,7 +93,7 @@ async function start(msg: Extract<Msg, { type: "offscreen:start" }>) {
     blink ??= new BlinkEngine();
     if (blink.getStatus().state === "idle") {
       blink.onGesture((g) => {
-        if (g.gesture !== "natural-blink") send({ type: "offscreen:gesture", source: "blink", gesture: g.gesture });
+        if (g.gesture !== "natural-blink") send({ type: "offscreen:gesture", source: "blink", gesture: g.gesture, ago: g.startedAt === undefined ? undefined : g.t - g.startedAt });
       });
       await blink.init({ face });
     }

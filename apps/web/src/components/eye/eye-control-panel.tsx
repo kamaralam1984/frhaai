@@ -68,7 +68,17 @@ export function EyeControlPanel() {
             <Link href="/calibrate" className="font-medium underline">Calibrate again</Link> with all 13 dots.
           </p>
         )}
-        <Slider id="dwell" label="Dwell time to click" value={t.settings.dwellMs} min={500} max={2500} step={100} onChange={(v) => t.updateSettings({ dwellMs: v })} format={(v) => `${(v / 1000).toFixed(1)} s`} />
+        <p className="rounded-lg bg-accent-soft p-3 text-sm text-fg">
+          <span className="font-medium">To click:</span> look at a button, then close both eyes twice. <span lang="hi">बटन को देखें, फिर दोनों आँखें दो बार बंद करें।</span>
+        </p>
+        <label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" checked={t.settings.dwellClick} onChange={(e) => t.updateSettings({ dwellClick: e.target.checked })} />
+          <span>
+            <span className="font-medium text-fg">Also click by just looking</span>
+            <span className="block text-muted">For people who can&apos;t blink on purpose. Can click things you only wanted to read.</span>
+          </span>
+        </label>
+        {t.settings.dwellClick && <Slider id="dwell" label="Look this long to click" value={t.settings.dwellMs} min={500} max={2500} step={100} onChange={(v) => t.updateSettings({ dwellMs: v })} format={(v) => `${(v / 1000).toFixed(1)} s`} />}
         <Slider id="resp" label="Pointer smoothness" value={1 - t.settings.responsiveness} min={0} max={1} step={0.05} onChange={(v) => t.updateSettings({ responsiveness: 1 - v })} format={(v) => (v > 0.66 ? "Very smooth" : v > 0.33 ? "Balanced" : "Fast")} />
         <Slider id="snap" label="Snap to buttons" value={t.settings.snapRadius} min={0} max={200} step={10} onChange={(v) => t.updateSettings({ snapRadius: v })} format={(v) => (v === 0 ? "Off" : `${v} px`)} />
         <Slider id="size" label="Pointer size" value={t.settings.cursorSize} min={24} max={72} step={4} onChange={(v) => t.updateSettings({ cursorSize: v })} format={(v) => `${v} px`} />
@@ -122,14 +132,14 @@ function EyeTools() {
   );
 }
 
-/** Large targets to practise dwell selection. Counts are real clicks. */
+/** Large targets to practise selecting. Counts are real clicks. */
 export function PracticeBoard() {
   const [counts, setCounts] = useState<Record<string, number>>({});
   const tiles = ["Pani · पानी", "Khana · खाना", "Dawai · दवाई", "Help · मदद", "Yes · हाँ", "No · नहीं"];
   return (
     <section aria-labelledby="practice" className="rounded-[var(--radius-card)] border border-line bg-surface p-5">
       <h2 id="practice" className="font-display font-semibold text-fg">Practice board</h2>
-      <p className="mt-1 text-sm text-muted">Turn on eye control, then look at a tile until the ring fills. Mouse and keyboard work too.</p>
+      <p className="mt-1 text-sm text-muted">Turn on eye control, then look at a tile and close both eyes twice. Mouse and keyboard work too.</p>
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
         {tiles.map((tile) => (
           <button

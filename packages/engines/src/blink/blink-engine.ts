@@ -18,14 +18,23 @@ export interface BlinkEngineConfig {
   maxPitch?: number;
 }
 
-/** Safe defaults: only a long blink clicks; everything else is off until the user turns it on. */
+/** Safe defaults: only closing both eyes twice clicks; everything else is off until the user turns it on. */
 export const defaultBlinkMapping: Record<Exclude<BlinkGesture, "natural-blink">, BlinkAction> = {
-  "long-blink": "click",
-  "double-blink": "none",
+  "long-blink": "none",
+  "double-blink": "click",
   "very-long-closure": "none",
   "wink-left": "none",
   "wink-right": "none",
 };
+
+/**
+ * Settings saved before the double blink became the click: move the click over, unless the person had
+ * given the double blink another job.
+ */
+export function moveClickToDoubleBlink<T extends string>(long: T | undefined, double: T | undefined) {
+  if ((double ?? "none") !== "none") return { long, double };
+  return { long: long === undefined || long === "click" ? ("none" as T) : long, double: "click" as T };
+}
 
 export interface BlinkSignal {
   t: number;

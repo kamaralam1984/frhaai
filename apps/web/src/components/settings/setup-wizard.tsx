@@ -23,7 +23,7 @@ export function SetupWizard() {
 
   const controls = [
     { key: "eye", label: "Eyes (gaze pointer)", desc: "Needs calibration. Best for people who can move their eyes reliably." },
-    { key: "blink", label: "Blink gestures", desc: "Long blink to click. Normal blinks are ignored." },
+    { key: "blink", label: "Blink gestures", desc: "Close both eyes twice to click. Normal blinks are ignored." },
     { key: "face", label: "Head movements", desc: "Nod to scroll, turn to go back." },
     { key: "hand", label: "Hand gestures", desc: "For people with some hand movement." },
     { key: "voice", label: "Voice (Hindi/English)", desc: "Uses the browser's speech service (cloud) unless offline voice is installed." },

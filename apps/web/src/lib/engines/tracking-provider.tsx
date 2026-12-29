@@ -33,6 +33,8 @@ export type VoicePhase = "off" | "starting" | "listening" | "error";
 export interface EyeSettings {
   /** 0 smooth … 1 responsive */
   responsiveness: number;
+  /** Looking at something long enough clicks it. Off: only a deliberate blink clicks. */
+  dwellClick: boolean;
   dwellMs: number;
   /** Magnetic snap radius in px (0 = off) */
   snapRadius: number;
@@ -45,7 +47,7 @@ export interface EyeSettings {
   ownerOnly: boolean;
 }
 
-export const defaultEyeSettings: EyeSettings = { responsiveness: 0.45, dwellMs: 1000, snapRadius: 80, cursorSize: 36, systemDwellMs: 1200, tools: defaultGazeToolSettings, ownerOnly: true };
+export const defaultEyeSettings: EyeSettings = { responsiveness: 0.45, dwellClick: false, dwellMs: 1000, snapRadius: 80, cursorSize: 36, systemDwellMs: 1200, tools: defaultGazeToolSettings, ownerOnly: true };
 
 /** Tiny pub/sub hub kept in a ref so high-frequency data never re-renders React. */
 function useHub<T>() {
@@ -575,8 +577,9 @@ export function TrackingProvider({ children }: { children: React.ReactNode }) {
         cameraRef.current?.updateConfig({ deviceId: id });
         setActiveDevice(id);
       }
+      if (calibrationRef.current) announce("Another camera sees your eyes differently. Calibrate again with this one.");
     },
-    [phase, start, stopCamera],
+    [phase, start, stopCamera, announce],
   );
 
   // ---------- voice ----------

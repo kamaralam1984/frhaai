@@ -16,3 +16,4 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .badge { display:inline-flex; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #e8f1f9; color: #1769aa; }
 .badge.on { background:#e6f4ee; color:#0f6a48; } .badge.err { background:#fbeaea; color:#b02f2f; }
 kbd { border:1px solid var(--border); border-bottom-width:2px; border-radius:4px; padding:0 4px; font-size:11px; }
+[hidden] { display:none !important; }

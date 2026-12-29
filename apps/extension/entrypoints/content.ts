@@ -1,11 +1,11 @@
 import { defineContentScript } from "wxt/utils/define-content-script";
-import { DwellSelector, GlidePointer, TargetIndex, activate, findSnapTarget, isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
+import { AimMemory, DwellSelector, GlidePointer, SteadyTarget, TargetIndex, activate, findSnapTarget, magnetPoint, isSmartAction, runSmartAction, showReactionBurst } from "@frha/engines/actions";
 import { movePlace, viewportPlace, type ViewportPlace } from "@frha/engines/eye-tracking";
 import { GazeTools, defaultGazeToolSettings, isToolAction, scrollTarget } from "@frha/engines/gaze-tools";
 import { BROWSER_ACTIONS, BROWSER_ACTION_LABELS, getSettings, isBlocked, isBrowserAction, isRestricted, loadAttention, saveAttention, type BrowserAction, type ExtSettings, type Msg } from "../src/messages";
 
 /**
- * Runs on every page: draws the gaze pointer, snaps to controls, dwell/blink clicks,
+ * Runs on every page: draws the gaze pointer, snaps to controls, clicks on a deliberate blink (or dwell),
  * asks before risky clicks (forms with passwords or payments), and offers a rest corner.
  * The pointer lives in a closed shadow root so pages can't restyle or read it.
  */
@@ -24,7 +24,7 @@ export default defineContentScript({
     let barLastUsed = 0;
     /** Button of ours (dialog or browser bar) currently under the gaze. */
     let hotButton: HTMLButtonElement | null = null;
-    const glide = new GlidePointer();
+    const glide = new GlidePointer({ smoothMs: 140, slack: 12 });
     let glideTarget = { x: innerWidth / 2, y: innerHeight / 2 };
     let raf = 0;
     let tools: GazeTools | null = null;
@@ -37,6 +37,10 @@ export default defineContentScript({
     let cornerLatched = false;
     const index = new TargetIndex(400);
     const dwell = new DwellSelector({ dwellMs: 1000, requireLeave: true, cooldownMs: 600, graceMs: 220 });
+    const steady = new SteadyTarget();
+    /** What was aimed at (a control on the page or a button of ours), for blinks */
+    const aim = new AimMemory<HTMLElement>();
+    let flashUntil = 0;
     const C = 2 * Math.PI * 16;
 
     const invalidate = () => index.invalidate();
@@ -101,7 +105,7 @@ export default defineContentScript({
           loadAttention,
           saveAttention: (page, data) => void saveAttention(page, data).catch(() => {}),
         },
-        { zIndex: 2147483645, dwellMs: () => live?.dwellMs ?? 1000, snapRadius: () => live?.snapRadius ?? 80 },
+        { zIndex: 2147483645, dwellMs: () => live?.dwellMs ?? 1000, dwellClick: () => live?.dwellClick ?? false, snapRadius: () => live?.snapRadius ?? 80 },
       );
     }
 
@@ -119,6 +123,8 @@ export default defineContentScript({
       host = dot = corner = confirmBox = bar = null;
       ring = null;
       dwell.reset();
+      steady.reset();
+      aim.clear();
     }
 
     function setHighlight(el: HTMLElement | null) {
@@ -189,9 +195,12 @@ export default defineContentScript({
         }
       }
       setHot(hit);
+      aim.note(hit, x, y, now);
+      const r = hit?.getBoundingClientRect();
+      if (!live?.dwellClick && ring) ring.style.strokeDashoffset = String(C);
+      if (!live?.dwellClick) return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x, y };
       const st = dwell.update(hit, now);
       if (ring) ring.style.strokeDashoffset = String(C * (1 - st.progress));
-      const r = hit?.getBoundingClientRect();
       if (st.selected) st.selected.click();
       return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x, y };
     }
@@ -231,6 +240,31 @@ export default defineContentScript({
       barLastUsed = now + grace;
       barEdgeSince = null;
       dwell.reset();
+    }
+
+    /** A control was chosen with the eyes at (x, y). */
+    function choose(el: HTMLElement, x: number, y: number) {
+      if (tools!.intercept(el, x, y, performance.now())) return;
+      learn(el, x, y);
+      select(el);
+    }
+
+    /** Click what was aimed at before the blink began; without a blink (head gesture), what is aimed at now. */
+    function blinkClick(began: number | undefined) {
+      if (tools?.click(began) || tools?.reading) return;
+      const at = began === undefined ? null : aim.before(began);
+      const el = began === undefined ? (hotButton ?? highlighted) : at?.on;
+      aim.clear();
+      if (!el?.isConnected) return;
+      flashUntil = performance.now() + 250;
+      const button = el.getRootNode() !== document; // our dialog and browser bar live in a shadow root
+      const asking = !!confirmBox && !confirmBox.hidden;
+      if (asking || button) {
+        if (button && !el.closest("[hidden]")) el.click();
+        return;
+      }
+      const r = el.getBoundingClientRect();
+      choose(el, at?.x ?? r.left + r.width / 2, at?.y ?? r.top + r.height / 2);
     }
 
     /** Small controls show where the person really looked. */
@@ -293,18 +327,13 @@ export default defineContentScript({
         ({ x: tx, y: ty } = updateButtons(bar, x, y, now));
       } else if (!paused && !low && !asking) {
         setHot(null);
-        const snap = findSnapTarget(index, x, y, { radius: s.snapRadius, current: highlighted }, now);
-        if (snap) {
-          tx = snap.x;
-          ty = snap.y;
-        }
-        setHighlight(snap?.el ?? null);
-        const st = dwell.update(snap?.el ?? null, now);
-        if (ring) ring.style.strokeDashoffset = String(C * (1 - st.progress));
-        if (st.selected && !tools!.intercept(st.selected, x, y, now)) {
-          learn(st.selected, x, y);
-          select(st.selected);
-        }
+        const el = steady.update(findSnapTarget(index, x, y, { radius: s.snapRadius, current: highlighted }, now)?.el ?? null, now);
+        if (el && s.snapRadius > 0) ({ x: tx, y: ty } = magnetPoint(x, y, el.getBoundingClientRect(), s.snapRadius));
+        setHighlight(el);
+        aim.note(el, x, y, now);
+        const st = s.dwellClick ? dwell.update(el, now) : null;
+        if (ring) ring.style.strokeDashoffset = String(st || now > flashUntil ? C * (1 - (st?.progress ?? 0)) : 0);
+        if (st?.selected) choose(st.selected, x, y);
       } else {
         setHot(null);
         setHighlight(null);
@@ -349,9 +378,10 @@ export default defineContentScript({
       toastTimer = window.setTimeout(() => el.classList.remove("show"), 1800);
     }
 
-    const COOLDOWN: Record<string, number> = { "volume-up": 250, "volume-down": 250 };
+    const COOLDOWN: Record<string, number> = { click: 500, "volume-up": 250, "volume-down": 250 };
 
-    async function onGesture(source: "blink" | "head", gesture: string) {
+    async function onGesture(source: "blink" | "head", gesture: string, ago?: number) {
+      const began = ago === undefined ? undefined : performance.now() - ago;
       const s = await getSettings();
       if (isRestricted(location.href) || isBlocked(location.href, s)) return;
       const action = s.gestureActions[`${source}:${gesture}`] ?? "none";
@@ -362,16 +392,13 @@ export default defineContentScript({
       lastAction.set(action, now);
 
       if (confirmBox && !confirmBox.hidden) {
-        if (action === "click") hotButton?.click(); // only the answer being looked at
+        if (action === "click" && !(source === "blink" && !s.blinkClick)) blinkClick(began); // only the answer being looked at
         return;
       }
       switch (action) {
         case "click":
-          if (source === "blink" && gesture === "long-blink" && s.blinkClick === false) return;
-          if (tools?.click() || tools?.reading) return;
-          if (hotButton) hotButton.click();
-          else if (highlighted) select(highlighted);
-          return;
+          if (source === "blink" && s.blinkClick === false) return;
+          return blinkClick(began);
         case "back":
           history.back();
           return toast("⬅ Back");
@@ -410,7 +437,7 @@ export default defineContentScript({
         else if (!msg.auto) toast("Start eye control first");
         reply(ready);
       }
-      if (msg.type === "content:gesture") void onGesture(msg.source, msg.gesture);
+      if (msg.type === "content:gesture") void onGesture(msg.source, msg.gesture, msg.ago);
     });
 
     addEventListener("keydown", (e) => {

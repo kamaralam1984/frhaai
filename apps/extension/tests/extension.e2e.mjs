@@ -96,6 +96,24 @@ try {
   }
   check("face is detected by the offscreen engine", !!st.facePresent);
   check(`the person who calibrated is recognised (${Date.now() - asked} ms)`, st.owner === "owner", JSON.stringify(st));
+  const camera = await popup.evaluate(async () => (await chrome.storage.local.get("camera")).camera);
+  check("the calibration remembers its camera", camera?.id.length > 10 && st.camera === camera.label, JSON.stringify(camera?.label));
+  const gone = await popup.evaluate(async () => {
+    await chrome.runtime.sendMessage({ type: "popup:stop" });
+    const { camera } = await chrome.storage.local.get("camera");
+    await chrome.storage.local.set({ camera: { id: "0".repeat(64), label: "USB camera" } });
+    await chrome.runtime.sendMessage({ type: "popup:start" });
+    let s;
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      s = await chrome.runtime.sendMessage({ type: "popup:status" });
+      if (s.state === "error" || s.state === "running") break;
+    }
+    await chrome.runtime.sendMessage({ type: "popup:stop" });
+    await chrome.storage.local.set({ camera });
+    return s;
+  });
+  check("an unplugged camera is reported instead of using another one", gone.state === "error" && /USB camera.*isn't connected/.test(gone.error ?? ""), JSON.stringify(gone));
   // Someone else's face code: the same face must lose control.
   const swap = (rev) => popup.evaluate(async (rev) => {
     await chrome.runtime.sendMessage({ type: "popup:stop" });
@@ -167,7 +185,7 @@ try {
   const look = (tabId, x, y, ms) =>
     sw.evaluate(async ({ tabId, x, y, ms }) => {
       const { settings: saved } = await chrome.storage.local.get("settings");
-      const settings = { dwellMs: 700, snapRadius: 80, responsiveness: 0.45, blinkClick: true, restCorner: true, cursorSize: 36, blocklist: [], disabledSites: [], gestureActions: {}, ...saved };
+      const settings = { dwellClick: true, dwellMs: 700, snapRadius: 80, responsiveness: 0.45, blinkClick: true, restCorner: true, cursorSize: 36, blocklist: [], disabledSites: [], gestureActions: {}, ...saved };
       const end = Date.now() + ms;
       while (Date.now() < end) {
         await chrome.tabs.sendMessage(tabId, { type: "content:gaze", x, y, confidence: 1, screenW: 1280, screenH: 800, settings }).catch(() => {});

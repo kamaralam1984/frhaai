@@ -7,7 +7,7 @@ export default defineConfig({
     name: "Frha AI — hands-free control",
     short_name: "Frha AI",
     description: "Control any website with your eyes and blinks using your webcam. Processing stays on your device.",
-    version: "0.8.1",
+    version: "0.9.0",
     permissions: ["storage", "offscreen", "tabs", "activeTab", "power", "tts", "clipboardWrite"],
     host_permissions: ["<all_urls>"],
     // MediaPipe needs WebAssembly in extension pages.

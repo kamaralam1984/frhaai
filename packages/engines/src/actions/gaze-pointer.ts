@@ -115,10 +115,25 @@ export class GlidePointer {
   private pos: { x: number; y: number } | null = null;
   private vel = { x: 0, y: 0 };
   private last = 0;
-  /** smoothMs: roughly how long a move takes to settle in. maxSpeed: px per second. */
-  constructor(private opts = { smoothMs: 105, maxSpeed: 2600 }) {}
+  /** Arrived and standing still here */
+  private still: { x: number; y: number } | null = null;
+  private opts: { smoothMs: number; maxSpeed: number; slack: number };
+  /**
+   * smoothMs: roughly how long a move takes to settle in. maxSpeed: px per second.
+   * slack: once arrived, stand still until the target is more than this many px away.
+   */
+  constructor(opts: { smoothMs?: number; maxSpeed?: number; slack?: number } = {}) {
+    this.opts = { smoothMs: 105, maxSpeed: 2600, slack: 0, ...opts };
+  }
 
   step(target: { x: number; y: number }, now: number) {
+    if (this.still) {
+      if (Math.hypot(target.x - this.still.x, target.y - this.still.y) <= this.opts.slack) {
+        this.last = now;
+        return { ...this.still };
+      }
+      this.still = null;
+    }
     if (!this.pos) {
       this.pos = { ...target };
       this.vel = { x: 0, y: 0 };
@@ -130,6 +145,10 @@ export class GlidePointer {
     // Short equal steps, so slow and fast displays draw the same path.
     const steps = Math.ceil(dt / 0.006);
     for (let i = 0; i < steps; i++) this.pos = this.advance(this.pos, target, dt / steps);
+    if (this.opts.slack > 0 && Math.hypot(target.x - this.pos.x, target.y - this.pos.y) < 1) {
+      this.still = { ...this.pos };
+      this.vel = { x: 0, y: 0 };
+    }
     return { ...this.pos };
   }
 
@@ -165,7 +184,67 @@ export class GlidePointer {
   }
 
   reset() {
-    this.pos = null;
+    this.pos = this.still = null;
+  }
+}
+
+/**
+ * Keeps the chosen control while the gaze only brushes a neighbour: another one (or none) has to be
+ * looked at for a moment before it takes over.
+ */
+export class SteadyTarget {
+  el: HTMLElement | null = null;
+  private next: HTMLElement | null = null;
+  private since = 0;
+  constructor(private holdMs = 130) {}
+
+  update(el: HTMLElement | null, now: number) {
+    if (this.el && !this.el.isConnected) this.el = null;
+    if (el === this.el) this.next = this.el;
+    else if (!this.el) this.el = this.next = el;
+    else if (el !== this.next) {
+      this.next = el;
+      this.since = now;
+    } else if (now - this.since >= this.holdMs) this.el = el;
+    return this.el;
+  }
+
+  reset() {
+    this.el = this.next = null;
+  }
+}
+
+/** The lids are already moving, and the gaze estimate with them, this long before the eyes count as closed. */
+const LIDS_MS = 120;
+
+/**
+ * What was being looked at before a deliberate blink. Closing the eyes disturbs the gaze estimate, so a
+ * blink must act on what was aimed at before it began, not on whatever is under the pointer afterwards.
+ */
+export class AimMemory<T> {
+  private seen: { on: T | null; x: number; y: number; t: number }[] = [];
+  constructor(private windowMs = 450) {}
+
+  note(on: T | null, x: number, y: number, now: number) {
+    this.seen.push({ on, x, y, t: now });
+    while (this.seen.length && now - this.seen[0]!.t > 4000) this.seen.shift();
+  }
+
+  /** `blinkStart`: when the first closure of the gesture began. Null when nothing was aimed at. */
+  before(blinkStart: number): { on: T; x: number; y: number } | null {
+    const until = blinkStart - LIDS_MS;
+    const seen = this.seen.filter((s) => s.t <= until && s.t > until - this.windowMs);
+    const count = new Map<T | null, number>();
+    for (const s of seen) count.set(s.on, (count.get(s.on) ?? 0) + 1);
+    const [on] = [...count].sort((a, b) => b[1] - a[1])[0] ?? [null];
+    if (on === null) return null;
+    const at = seen.filter((s) => s.on === on);
+    const mean = (k: "x" | "y") => at.reduce((sum, s) => sum + s[k], 0) / at.length;
+    return { on, x: mean("x"), y: mean("y") };
+  }
+
+  clear() {
+    this.seen = [];
   }
 }
 

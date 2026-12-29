@@ -1,6 +1,6 @@
 // End-to-end test of the eye tools in the built extension. Gaze points are made up and sent the way the
 // service worker sends them, so this checks what the tools do, not how accurate a camera is.
-// Usage: node tests/eye-tools.e2e.mjs [part 1|2|3|4]   (parts are independent and can run side by side)
+// Usage: node tests/eye-tools.e2e.mjs [part 1|2|3|4|5]   (parts are independent and can run side by side)
 import { createRequire } from "node:module";
 import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
@@ -61,8 +61,10 @@ try {
   const cdp = await ctx.newCDPSession(page);
   let tools = {};
   let place;
-  const open = async (t = {}, path = "") => {
+  let more = {};
+  const open = async (t = {}, path = "", m = {}) => {
     tools = t;
+    more = m;
     place = undefined;
     await page.goto(URL_ + path);
     await page.bringToFront();
@@ -70,16 +72,16 @@ try {
     await look(640, 640, 100);
   };
   const look = async (x, y, ms, confidence = 1) =>
-    sw.evaluate(async ({ url, x, y, ms, confidence, tools, place }) => {
+    sw.evaluate(async ({ url, x, y, ms, confidence, tools, place, more }) => {
       const id = (await chrome.tabs.query({})).find((t) => t.url === url || t.url?.startsWith(url))?.id;
       const base = { edgeScroll: true, chooser: true, clickMenu: false, autoKeyboard: true, dock: true, lookAwayPause: false, attentionMap: false };
-      const settings = { dwellMs: 500, snapRadius: 60, responsiveness: 0.45, blinkClick: true, restCorner: true, cursorSize: 36, blocklist: [], disabledSites: [], gestureActions: {}, tools: { ...base, ...tools } };
+      const settings = { dwellClick: true, dwellMs: 500, snapRadius: 60, responsiveness: 0.45, blinkClick: true, restCorner: true, cursorSize: 36, blocklist: [], disabledSites: [], gestureActions: {}, tools: { ...base, ...tools }, ...more };
       const end = Date.now() + ms;
       while (Date.now() < end) {
         await chrome.tabs.sendMessage(id, { type: "content:gaze", x, y, confidence, screenW: 1280, screenH: 800, place, zoom: 1, settings }).catch(() => {});
         await new Promise((r) => setTimeout(r, 33));
       }
-    }, { url: URL_, x, y, ms, confidence, tools, place });
+    }, { url: URL_, x, y, ms, confidence, tools, place, more });
   // The tools live in a closed shadow root; the debugger protocol can still see where the buttons are.
   const buttons = async () => {
     const { root } = await cdp.send("DOM.getDocument", { depth: -1, pierce: true });
@@ -135,6 +137,48 @@ try {
     check("the chosen link is the one clicked", JSON.stringify(await log()) === '["a2"]');
     await look(610, 460, 800);
     check("big buttons are clicked directly", (await log()).includes("big") && (await panel()) === null);
+  });
+
+  await part(5, async () => {
+    // --- the default: looking never clicks, closing both eyes twice does ---
+    /** Look, close (no gaze), open for a moment with the gaze thrown off, close, open: then the gesture arrives. */
+    const blinkAt = async (x, y, off = [x, y + 150]) => {
+      await look(x, y, 900);
+      const began = Date.now();
+      await page.waitForTimeout(180);
+      await look(...off, 150);
+      await page.waitForTimeout(150);
+      await sw.evaluate(async ({ url, ago }) => {
+        const id = (await chrome.tabs.query({})).find((t) => t.url?.startsWith(url))?.id;
+        await chrome.tabs.sendMessage(id, { type: "content:gesture", source: "blink", gesture: "double-blink", ago });
+      }, { url: URL_, ago: Date.now() - began });
+      await page.waitForTimeout(150);
+    };
+    const blinkOn = async (label) => {
+      const b = (await buttons()).find((q) => (label instanceof RegExp ? label.test(q.text) : q.text === label));
+      const { model } = await cdp.send("DOM.getBoxModel", { nodeId: b.id });
+      const [x1, y1, , , x2, y2] = model.border;
+      await blinkAt((x1 + x2) / 2, (y1 + y2) / 2);
+    };
+    await open({}, "", { dwellClick: false });
+    await look(610, 460, 2500);
+    check("looking at a button for long never clicks it", (await log()).length === 0);
+    await blinkAt(610, 460);
+    check("closing both eyes twice clicks it once", (await log()).join() === "big");
+    await blinkAt(610, 460, [450, 222]);
+    check("even when the blink throws the gaze onto something else", (await log()).join() === "big" && (await panel()) === null);
+    await blinkAt(1050, 640, [610, 460]);
+    check("nothing is clicked when nothing was aimed at", (await log()).length === 0);
+    await blinkAt(530, 308);
+    check("small links still open the big choices", (await panel()) === "chooser", await panel());
+    await look(640, 400, 1500);
+    check("where looking doesn't choose either", (await panel()) === "chooser" && (await log()).length === 0);
+    await blinkOn("Second");
+    check("and the blink picks one", (await log()).join() === "a2" && (await panel()) === null);
+    await blinkAt(450, 222);
+    check("a text box opens the keyboard", (await panel()) === "eye-keyboard", await panel());
+    await blinkOn("h");
+    check("typing with blinks", (await page.inputValue("#q")) === "h", await page.inputValue("#q"));
   });
 
   await part(4, async () => {

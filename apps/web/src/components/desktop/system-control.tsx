@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Monitor, ShieldAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { GlidePointer } from "@frha/engines/actions";
+import { AimMemory, GlidePointer } from "@frha/engines/actions";
 import type { FrhaDesktop } from "@/lib/engines/desktop-bridge";
 import { gazeToScreen } from "@/lib/engines/gaze-space";
 import { useTracking } from "@/lib/engines/tracking-provider";
@@ -15,10 +15,10 @@ import { useTracking } from "@/lib/engines/tracking-provider";
  */
 export function SystemControlRunner() {
   const { systemControl, setSystemControl, emergencyStop, subscribeGaze, subscribeBlinkGesture, calibration, paused, inputs, settings } = useTracking();
-  const live = useRef({ paused, blinkInput: inputs.blink.enabled, dwellMs: settings.systemDwellMs, screen: calibration?.screen });
+  const live = useRef({ paused, blinkInput: inputs.blink.enabled, dwellMs: settings.dwellClick ? settings.systemDwellMs : Infinity, screen: calibration?.screen });
   useEffect(() => {
-    live.current = { paused, blinkInput: inputs.blink.enabled, dwellMs: settings.systemDwellMs, screen: calibration?.screen };
-  }, [paused, inputs.blink.enabled, settings.systemDwellMs, calibration]);
+    live.current = { paused, blinkInput: inputs.blink.enabled, dwellMs: settings.dwellClick ? settings.systemDwellMs : Infinity, screen: calibration?.screen };
+  }, [paused, inputs.blink.enabled, settings.dwellClick, settings.systemDwellMs, calibration]);
 
   useEffect(
     () =>
@@ -38,7 +38,8 @@ export function SystemControlRunner() {
     let armed = true;
     let target: { x: number; y: number } | null = null;
     let sent = { x: -1, y: -1 };
-    const glide = new GlidePointer();
+    const glide = new GlidePointer({ smoothMs: 140, slack: 12 });
+    const aim = new AimMemory<"screen">();
     const unGaze = subscribeGaze((g) => {
       const { paused: isPaused, dwellMs, screen } = live.current;
       if (isPaused || g.confidence < 0.35) {
@@ -50,6 +51,7 @@ export function SystemControlRunner() {
       const now = performance.now();
       const p = gazeToScreen(screen, g.x, g.y);
       target = p;
+      aim.note("screen", p.x, p.y, now);
       if (!anchor || Math.hypot(p.x - anchor.x, p.y - anchor.y) > 45) {
         if (anchor && Math.hypot(p.x - anchor.x, p.y - anchor.y) > 90) armed = true;
         anchor = { ...p, since: now };
@@ -70,8 +72,16 @@ export function SystemControlRunner() {
       desktop.moveCursor(s.x, s.y);
     }, 16);
     const unBlink = subscribeBlinkGesture((b) => {
+      if ((b.gesture !== "double-blink" && b.gesture !== "long-blink") || live.current.paused) return;
+      // Closing the eyes may have moved the cursor: put it back to where the person was looking.
+      const at = aim.before(performance.now() - (b.t - (b.startedAt ?? b.t)));
+      if (at) {
+        target = sent = { x: at.x, y: at.y };
+        glide.reset();
+        desktop.moveCursor(at.x, at.y);
+      }
       // With blink gestures on, the dispatcher performs the user's own mapping; don't click twice.
-      if (b.gesture === "long-blink" && !live.current.blinkInput && !live.current.paused) void desktop.click();
+      if (at && b.gesture === "double-blink" && !live.current.blinkInput) void desktop.click();
     });
     return () => {
       clearInterval(mover);
@@ -120,7 +130,7 @@ export function SystemControl() {
         <h2 id="sys" className="flex items-center gap-2 font-display font-semibold text-fg"><Monitor aria-hidden className="size-5 text-accent" /> System-wide control</h2>
         <Badge tone={on ? "success" : "neutral"}>{on ? "Controlling your computer" : "Off"}</Badge>
       </div>
-      <p className="mt-2 text-sm text-muted">Move the real mouse pointer with your eyes and click any app by holding your gaze still, or with a long blink. Emergency stop: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> works from any app.</p>
+      <p className="mt-2 text-sm text-muted">Move the real mouse pointer with your eyes and click in any app by closing both eyes twice. Emergency stop: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> works from any app.</p>
       {trusted === false && desktop.platform === "darwin" && (
         <div className="mt-4 flex gap-3 rounded-lg border border-warning/40 bg-warning-soft p-3 text-sm">
           <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
@@ -140,10 +150,10 @@ export function SystemControl() {
         <Button variant="secondary" onClick={() => void desktop.fullscreen(true)}>Full screen (for calibration)</Button>
       </div>
       {!canStart && !on && <p className="mt-2 text-sm text-muted">{t.phase !== "running" ? "Start the camera first." : !t.calibration ? "Calibrate first, ideally in full screen so the pointer matches the whole screen." : ""}</p>}
-      <label className="mt-4 grid max-w-sm gap-1 text-sm">
+      {t.settings.dwellClick && <label className="mt-4 grid max-w-sm gap-1 text-sm">
         <span className="flex justify-between font-medium text-fg">Hold still to click <span className="tabular-nums text-muted">{(dwellMs / 1000).toFixed(1)} s</span></span>
         <input type="range" min={600} max={3000} step={100} value={dwellMs} onChange={(e) => t.updateSettings({ systemDwellMs: Number(e.target.value) })} className="accent-[var(--accent)]" />
-      </label>
+      </label>}
     </section>
   );
 }

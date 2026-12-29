@@ -1,8 +1,11 @@
+import { moveClickToDoubleBlink } from "@frha/engines/blink";
 import type { CalibrationModel, ViewportPlace } from "@frha/engines/eye-tracking";
 import type { OwnerState } from "@frha/engines/face";
 import { defaultGazeToolSettings, type AttentionData, type GazeToolSettings } from "@frha/engines/gaze-tools";
 
 export interface ExtSettings {
+  /** Looking at something long enough clicks it. Off: only a deliberate blink clicks. */
+  dwellClick: boolean;
   dwellMs: number;
   snapRadius: number;
   responsiveness: number;
@@ -19,6 +22,14 @@ export interface ExtSettings {
   tools: GazeToolSettings;
   /** Only the person who calibrated may control (needs a calibration that recorded their face) */
   ownerOnly: boolean;
+  /** 2: closing both eyes twice is the click */
+  version: number;
+}
+
+/** The camera a calibration was made with. Another one sits elsewhere and sees the eyes differently. */
+export interface CameraChoice {
+  id: string;
+  label: string;
 }
 
 export const BLINK_GESTURES = ["long-blink", "double-blink", "wink-left", "wink-right", "very-long-closure"] as const;
@@ -26,7 +37,7 @@ export const HEAD_GESTURES = ["head-up", "head-down", "head-left", "head-right",
 
 export const GESTURE_NAMES: Record<string, string> = {
   "long-blink": "Long blink",
-  "double-blink": "Double blink",
+  "double-blink": "Close both eyes twice",
   "wink-left": "Left-eye wink",
   "wink-right": "Right-eye wink",
   "very-long-closure": "Eyes closed 2 s",
@@ -53,8 +64,8 @@ export const BROWSER_ACTION_LABELS: Record<BrowserAction, string> = {
 export const isBrowserAction = (a: string): a is BrowserAction => (BROWSER_ACTIONS as readonly string[]).includes(a);
 
 export const defaultGestureActions: Record<string, string> = {
-  "blink:long-blink": "click",
-  "blink:double-blink": "none",
+  "blink:long-blink": "none",
+  "blink:double-blink": "click",
   "blink:wink-left": "play-pause",
   "blink:wink-right": "love",
   "blink:very-long-closure": "pause-tracking",
@@ -69,6 +80,7 @@ export const defaultGestureActions: Record<string, string> = {
 };
 
 export const defaultSettings: ExtSettings = {
+  dwellClick: false,
   dwellMs: 1000,
   snapRadius: 80,
   responsiveness: 0.45,
@@ -80,6 +92,7 @@ export const defaultSettings: ExtSettings = {
   gestureActions: defaultGestureActions,
   tools: defaultGazeToolSettings,
   ownerOnly: true,
+  version: 2,
 };
 
 export type RunState = "off" | "starting" | "running" | "error";
@@ -97,6 +110,8 @@ export interface ExtStatus {
   /** The calibration includes a face code */
   lockable?: boolean;
   fps?: number;
+  /** Name of the camera the calibration was made with */
+  camera?: string;
   /** last startup step reached (for diagnostics) */
   stage?: string;
 }
@@ -105,15 +120,16 @@ export type Msg =
   | { type: "popup:start" }
   | { type: "popup:stop" }
   | { type: "popup:status" }
-  | { type: "offscreen:start"; model: CalibrationModel | null; settings: ExtSettings }
+  | { type: "offscreen:start"; model: CalibrationModel | null; settings: ExtSettings; camera?: CameraChoice }
   | { type: "offscreen:stop" }
   | { type: "offscreen:ready" }
   | { type: "offscreen:settings"; settings: ExtSettings }
   | { type: "offscreen:status"; status: Partial<ExtStatus> }
   | { type: "offscreen:gaze"; x: number; y: number; confidence: number; screenW: number; screenH: number; place?: ViewportPlace }
-  | { type: "offscreen:gesture"; source: "blink" | "head"; gesture: string }
+  /** ago: ms between the start of the gesture and now */
+  | { type: "offscreen:gesture"; source: "blink" | "head"; gesture: string; ago?: number }
   | { type: "content:gaze"; x: number; y: number; confidence: number; screenW: number; screenH: number; place?: ViewportPlace; zoom?: number; settings: ExtSettings }
-  | { type: "content:gesture"; source: "blink" | "head"; gesture: string }
+  | { type: "content:gesture"; source: "blink" | "head"; gesture: string; ago?: number }
   | { type: "content:browser"; action: BrowserAction }
   | { type: "content:hide" }
   /** Someone other than the calibrated person is in front of the camera */
@@ -132,7 +148,13 @@ export type Msg =
 export async function getSettings(): Promise<ExtSettings> {
   const r = await chrome.storage.local.get("settings");
   const saved = r.settings as Partial<ExtSettings> | undefined;
-  return { ...defaultSettings, ...saved, gestureActions: { ...defaultGestureActions, ...saved?.gestureActions }, tools: { ...defaultGazeToolSettings, ...saved?.tools } };
+  const gestures = { ...saved?.gestureActions };
+  if (saved && !saved.version) {
+    const { long, double } = moveClickToDoubleBlink(gestures["blink:long-blink"], gestures["blink:double-blink"]);
+    if (long) gestures["blink:long-blink"] = long;
+    if (double) gestures["blink:double-blink"] = double;
+  }
+  return { ...defaultSettings, ...saved, version: 2, gestureActions: { ...defaultGestureActions, ...gestures }, tools: { ...defaultGazeToolSettings, ...saved?.tools } };
 }
 
 export async function saveSettings(s: ExtSettings) {
@@ -142,6 +164,10 @@ export async function saveSettings(s: ExtSettings) {
 export async function getModel(): Promise<CalibrationModel | null> {
   const r = await chrome.storage.local.get("model");
   return (r.model as CalibrationModel | undefined) ?? null;
+}
+
+export async function getCamera(): Promise<CameraChoice | undefined> {
+  return (await chrome.storage.local.get("camera")).camera as CameraChoice | undefined;
 }
 
 export function isRestricted(url?: string) {

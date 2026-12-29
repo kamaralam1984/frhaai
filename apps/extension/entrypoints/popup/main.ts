@@ -16,6 +16,7 @@ async function render(st?: ExtStatus) {
   $<HTMLInputElement>("owner").disabled = !status.lockable;
   $("ownerhint").textContent = status.lockable ? "" : "Calibrate again and choose “only my face”.";
   if (status.outdated && !status.error) $("msg").textContent = "Please calibrate again: this version tracks better, but only with a new calibration.";
+  if (status.camera && !status.error) $("msg").textContent += ` Camera: ${status.camera}`;
   $("calibrate").textContent = status.calibrated ? "Recalibrate" : "Calibrate";
 }
 
@@ -33,12 +34,18 @@ async function init() {
   site.disabled = restricted;
   if (restricted) $("msg").textContent = "Browsers don't allow extensions on this page (settings, extension store or PDF viewer).";
 
-  const bind = (id: string, key: "blinkClick" | "restCorner" | "ownerOnly") => {
+  const showDwell = () => ($("dwellrow").hidden = !$<HTMLInputElement>("dwellclick").checked);
+  const bind = (id: string, key: "blinkClick" | "dwellClick" | "restCorner" | "ownerOnly") => {
     const el = $<HTMLInputElement>(id);
     el.checked = s[key];
-    el.onchange = async () => saveSettings({ ...(await getSettings()), [key]: el.checked });
+    el.onchange = async () => {
+      showDwell();
+      await saveSettings({ ...(await getSettings()), [key]: el.checked });
+    };
   };
   bind("blink", "blinkClick");
+  bind("dwellclick", "dwellClick");
+  showDwell();
   bind("rest", "restCorner");
   bind("owner", "ownerOnly");
   const range = (id: string, key: "dwellMs" | "snapRadius", fmt: (v: number) => string) => {
@@ -67,6 +74,7 @@ async function init() {
     window.close(); // the popup would cover the dot
   };
   $("calibrate").onclick = () => void chrome.tabs.create({ url: chrome.runtime.getURL("/calibrate.html") });
+  $("camera").onclick = () => void chrome.tabs.create({ url: chrome.runtime.getURL("/calibrate.html") });
   $("options").onclick = (e) => {
     e.preventDefault();
     void chrome.runtime.openOptionsPage();

@@ -3,7 +3,7 @@ import "../../src/ui.css";
 import { CameraEngine } from "@frha/engines/camera";
 import { EyeTrackingEngine, evaluate, fitCalibration, thirteenPointGrid, validationPoints, viewportPlace, type CalibrationSample, type GazeFeatures } from "@frha/engines/eye-tracking";
 import { FaceEngine } from "@frha/engines/face";
-import type { Msg } from "../../src/messages";
+import { getCamera, type CameraChoice, type Msg } from "../../src/messages";
 
 /**
  * Visible extension page: grants camera permission to the extension (so the offscreen
@@ -16,6 +16,52 @@ video.playsInline = true;
 const camera = new CameraEngine();
 const face = new FaceEngine();
 const eye = new EyeTrackingEngine();
+video.style.cssText = "width:100%;height:100%;object-fit:contain;transform:scaleX(-1)"; // like a mirror
+$("view").append(video);
+
+/** The camera in use, by name, or none if the browser doesn't say. */
+function chosen(): CameraChoice | undefined {
+  const id = camera.getActiveDeviceId();
+  return id ? { id, label: camera.getDevices().find((d) => d.deviceId === id)?.label ?? "Camera" } : undefined;
+}
+
+const pick = $<HTMLSelectElement>("pick");
+function listCameras() {
+  pick.replaceChildren(...camera.getDevices().map((d) => new Option(d.label, d.deviceId)));
+  pick.value = camera.getActiveDeviceId() ?? "";
+}
+camera.onDevices(listCameras); // also when one is plugged in or out
+camera.onStatus((s) => {
+  if (s.state === "error" && s.error) showError(s.error.message);
+});
+pick.onchange = async () => {
+  showStart(false);
+  try {
+    await camera.selectDevice(pick.value);
+    await showCamera();
+    showStart(true);
+  } catch (err) {
+    showError((err as Error).message);
+  }
+};
+
+async function showCamera() {
+  video.srcObject = camera.getStream();
+  await video.play();
+  listCameras();
+  $("cam").textContent = "On";
+  $("cam").className = "badge on";
+  $("result").textContent = "";
+}
+
+function showError(message: string) {
+  $("cam").textContent = "Error";
+  $("cam").className = "badge err";
+  $("result").textContent = message;
+  showStart(false);
+  $("start").hidden = false;
+}
+
 let collecting: { target: { x: number; y: number }; buf: CalibrationSample[]; headMove?: boolean } | null = null;
 
 eye.onFeatures((f: GazeFeatures) => collecting?.buf.push({ target: collecting.target, features: f, ...(collecting.headMove ? { headMove: true } : {}) }));
@@ -27,23 +73,19 @@ face.onPresence((p) => {
 $("start").onclick = async () => {
   try {
     $("cam").textContent = "Starting…";
-    await camera.init({ width: 1280, height: 720 });
+    if (camera.getStatus().state === "idle") await camera.init({ width: 1280, height: 720, deviceId: (await getCamera())?.id });
     await camera.start();
-    video.srcObject = camera.getStream();
-    await video.play();
+    for (const id of ["view", "pickrow", "pickhint"]) $(id).hidden = false;
+    await showCamera();
     // Calibrating again reuses the loaded model instead of loading another copy.
     if (face.getStatus().state === "idle") await face.init({ wasmBaseUrl: chrome.runtime.getURL("/mediapipe/wasm"), modelUrl: chrome.runtime.getURL("/models/face_landmarker.task"), video, identity: { model: chrome.runtime.getURL("/models/face_recognition_sface.onnx") } });
     await face.start();
-    await eye.init({ face, model: null });
+    if (eye.getStatus().state === "idle") await eye.init({ face, model: null });
     await eye.start();
-    $("cam").textContent = "On";
-    $("cam").className = "badge on";
     $("start").hidden = true;
     showStart(true);
   } catch (err) {
-    $("cam").textContent = "Error";
-    $("cam").className = "badge err";
-    $("result").textContent = (err as Error).message;
+    showError((err as Error).message);
   }
 };
 
@@ -104,9 +146,10 @@ async function calibrate(onlyMe: boolean) {
       if (!owner) throw new Error("Your face couldn't be recognised clearly. Sit alone in front of the camera in good light and try again.");
       model.owner = owner;
     }
-    await chrome.storage.local.set({ model });
+    const used = chosen();
+    await chrome.storage.local.set({ model, ...(used ? { camera: used } : {}) });
     await chrome.runtime.sendMessage({ type: "calibration:saved" } satisfies Msg).catch(() => {});
-    $("result").textContent = `Saved. Accuracy: ${validation.rating} (average error ${validation.meanErrorPx}px, ${validation.errorPctDiag}% of screen). ${onlyMe ? "🔒 Only your face can control now. " : ""}Close this tab and press Start in the Frha AI popup.`;
+    $("result").textContent = `Saved. Accuracy: ${validation.rating} (average error ${validation.meanErrorPx}px, ${validation.errorPctDiag}% of screen). ${onlyMe ? "🔒 Only your face can control now. " : ""}Close this tab and press Start in the Frha AI popup. To click: look at a button, then close both eyes twice.`;
   } catch (err) {
     $("result").textContent = `Calibration didn't finish: ${(err as Error).message}`;
   } finally {
@@ -116,6 +159,7 @@ async function calibrate(onlyMe: boolean) {
     await eye.stop();
     await face.stop();
     await camera.stop();
+    for (const id of ["view", "pickrow", "pickhint"]) $(id).hidden = true;
     $("cam").textContent = "Off";
     $("cam").className = "badge";
     $("start").hidden = false;

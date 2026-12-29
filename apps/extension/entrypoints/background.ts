@@ -1,6 +1,6 @@
 import { defineBackground } from "wxt/utils/define-background";
 import { shouldCheckCentre } from "@frha/engines/eye-tracking";
-import { getModel, getSettings, isBlocked, isRestricted, type BrowserAction, type ExtSettings, type ExtStatus, type Msg } from "../src/messages";
+import { getCamera, getModel, getSettings, isBlocked, isRestricted, type BrowserAction, type ExtSettings, type ExtStatus, type Msg } from "../src/messages";
 
 /**
  * Service worker: owns the offscreen document (camera + vision), relays gaze points to the
@@ -53,7 +53,7 @@ export default defineBackground(() => {
     if (offscreenReady) await Promise.race([offscreenReady, new Promise((r) => setTimeout(r, 5000))]);
     checkCentre = shouldCheckCentre(model) ? "due" : "no";
     const settings = await getSettings();
-    await chrome.runtime.sendMessage({ type: "offscreen:start", model, settings } satisfies Msg).catch(() => {});
+    await chrome.runtime.sendMessage({ type: "offscreen:start", model, settings, camera: await getCamera() } satisfies Msg).catch(() => {});
   }
 
   async function stop(reason = "") {
@@ -128,8 +128,8 @@ export default defineBackground(() => {
         void stop().then(() => reply(status));
         return true;
       case "popup:status":
-        void getModel().then((m) => {
-          setStatus({ calibrated: !!m, quality: m?.validation?.rating, outdated: !!m && !m.place, lockable: !!m?.owner });
+        void Promise.all([getModel(), getCamera()]).then(([m, camera]) => {
+          setStatus({ camera: m ? camera?.label : undefined, calibrated: !!m, quality: m?.validation?.rating, outdated: !!m && !m.place, lockable: !!m?.owner });
           reply(status);
         });
         return true;
@@ -176,9 +176,10 @@ export default defineBackground(() => {
           void chrome.windows.update(id, { state: "normal", focused: true }).catch(() => {});
           return false;
         }
-        if (activeTabId !== null) void chrome.tabs.sendMessage(activeTabId, { type: "content:gesture", source: msg.source, gesture: msg.gesture } satisfies Msg).catch(() => {});
+        if (activeTabId !== null) void chrome.tabs.sendMessage(activeTabId, { type: "content:gesture", source: msg.source, gesture: msg.gesture, ago: msg.ago } satisfies Msg).catch(() => {});
         return false;
       case "calibration:saved":
+        if (status.state === "running") void start(); // use the new calibration, and its camera, at once
         void getModel().then((m) => setStatus({ calibrated: !!m, quality: m?.validation?.rating, outdated: !!m && !m.place, lockable: !!m?.owner }));
         return false;
       default:

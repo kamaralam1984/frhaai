@@ -7,6 +7,9 @@
       <p class="muted">Allow the camera when asked. Then look at each dot until it shrinks. Near the end you'll be asked to move your head while looking at a dot. It takes about 45 seconds. Calibrate in a normal browser window (not full screen) so the pointer matches web pages. Video never leaves this computer.</p>
       <div class="card stack">
         <div class="row"><span>Camera</span><span id="cam" class="badge">Off</span></div>
+        <label class="row" id="pickrow" hidden style="gap:12px"><span>Use this camera</span><select id="pick" style="min-height:36px;max-width:65%;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:0 8px"></select></label>
+        <p id="pickhint" class="muted" hidden style="margin:0">You can plug in a USB camera now; it appears in the list. Put it in the middle, just above or below the screen, facing you, and leave it there: after moving it, calibrate again. · USB कैमरा लगाएँ, वह सूची में आ जाएगा।</p>
+        <div id="view" hidden style="border-radius:12px;overflow:hidden;background:#000;aspect-ratio:16/9"></div>
         <div class="row"><span>Face</span><span id="face" class="badge">—</span></div>
       </div>
       <div class="row" style="justify-content:flex-start;gap:8px">
